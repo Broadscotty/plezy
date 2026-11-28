@@ -10,6 +10,7 @@ import '../providers/multi_server_provider.dart';
 import '../services/multi_server_manager.dart';
 import '../services/plex_auth_service.dart';
 import '../utils/app_logger.dart';
+import '../utils/build_flags.dart';
 import 'active_profile_provider.dart';
 import 'plex_home_switch.dart';
 import 'profile.dart';
@@ -67,6 +68,7 @@ class ActiveProfileBinder {
     required this.multiServerProvider,
     required this.pinPrompt,
     this.shouldDeferInitialBind,
+    this.stremioOnly = stremioOnlyBuild,
     this._plexAuth,
   });
 
@@ -77,6 +79,11 @@ class ActiveProfileBinder {
   final MultiServerProvider multiServerProvider;
   final PlexHomePinPrompt pinPrompt;
   final ShouldDeferInitialBind? shouldDeferInitialBind;
+
+  /// When true, a profile that has a Stremio source ignores its Plex/Jellyfin
+  /// connections during binding so an unreachable legacy server cannot hold
+  /// startup. See [stremioOnlyBuild].
+  final bool stremioOnly;
 
   PlexAuthService? _plexAuth;
 
@@ -418,10 +425,24 @@ class ActiveProfileBinder {
       // a modal PIN dialog over whatever the user is doing.
       final allowPinPrompt = userInitiated || !_hasBoundOnce;
 
+      // Stremio-only builds should not wait for an unreachable Plex/Jellyfin
+      // server before showing the app. Keep the Plex Home bind for protected
+      // profiles so its PIN gate is still enforced; everything else can ignore
+      // the legacy backends once this profile has a Stremio source.
+      final profileHasDebrid = joinRows.any((pc) => connectionsById[pc.connectionId] is DebridConnection);
+      final skipLegacyBackends =
+          stremioOnly && profileHasDebrid && !(profile.isPlexHome && profile.plexProtected);
+      if (skipLegacyBackends) {
+        appLogger.i(
+          'ActiveProfileBinder: Stremio-only mode; skipping Plex/Jellyfin binds for ${profile.displayName}',
+        );
+      }
+
       final expectedServerIds = _expectedServerIdsForProfile(
         profile,
         joinRows: joinRows,
         connectionsById: connectionsById,
+        skipLegacyBackends: skipLegacyBackends,
       );
       multiServerProvider.setExpectedVisibleServerIds(expectedServerIds);
       final localProfileHasJoinRows = profile.isLocal && joinRows.isNotEmpty;
@@ -439,7 +460,7 @@ class ActiveProfileBinder {
       // stuck in startup-offline with no way to browse Stremio.
       final results = await Future.wait(
         [
-          if (profile.isPlexHome)
+          if (profile.isPlexHome && !skipLegacyBackends)
             _bindPlexHome(
               profile,
               joinRows: joinRows,
@@ -458,6 +479,7 @@ class ActiveProfileBinder {
             connectionsById: connectionsById,
             allowPinPrompt: allowPinPrompt,
             generation: generation,
+            skipLegacyBackends: skipLegacyBackends,
           ),
         ].map((future) => future.catchError((Object e, StackTrace st) {
           appLogger.w('ActiveProfileBinder: one bind arm failed; continuing with the rest', error: e, stackTrace: st);
@@ -513,10 +535,11 @@ class ActiveProfileBinder {
     Profile profile, {
     required List<ProfileConnection> joinRows,
     required Map<String, Connection> connectionsById,
+    required bool skipLegacyBackends,
   }) {
     final expected = <String>{};
     final parentId = profile.parentConnectionId;
-    if (profile.isPlexHome && parentId != null) {
+    if (profile.isPlexHome && parentId != null && !skipLegacyBackends) {
       if (connectionsById[parentId] case PlexAccountConnection(:final servers)) {
         expected.addAll(servers.map((server) => server.clientIdentifier));
       }
@@ -526,9 +549,11 @@ class ActiveProfileBinder {
       if (parentId != null && pc.connectionId == parentId) continue;
       switch (connectionsById[pc.connectionId]) {
         case PlexAccountConnection(:final servers):
-          expected.addAll(servers.map((server) => server.clientIdentifier));
+          if (!skipLegacyBackends) {
+            expected.addAll(servers.map((server) => server.clientIdentifier));
+          }
         case JellyfinConnection(:final serverMachineId):
-          expected.add(serverMachineId);
+          if (!skipLegacyBackends) expected.add(serverMachineId);
         case DebridConnection(:final id):
           // Count debrid sources as expected servers so a debrid-only profile
           // isn't transiently reported offline during the bind window
@@ -654,6 +679,7 @@ class ActiveProfileBinder {
     required Map<String, Connection> connectionsById,
     required bool allowPinPrompt,
     required int generation,
+    required bool skipLegacyBackends,
   }) async {
     if (joinRows.isEmpty) {
       if (profile.isLocal) {
@@ -675,6 +701,7 @@ class ActiveProfileBinder {
       }
       switch (conn) {
         case PlexAccountConnection():
+          if (skipLegacyBackends) break;
           expected.addAll(conn.servers.map((server) => server.clientIdentifier));
           futures.add(
             _bindLocalPlexConnection(
@@ -686,6 +713,7 @@ class ActiveProfileBinder {
             ),
           );
         case JellyfinConnection():
+          if (skipLegacyBackends) break;
           expected.add(conn.serverMachineId);
           futures.add(_bindJellyfin(conn, profileId: profile.id, generation: generation));
         case DebridConnection():

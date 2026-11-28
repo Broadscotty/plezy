@@ -310,6 +310,69 @@ void main() {
     expect(multiServerProvider.expectedServerIds.toSet(), {'srv-1', 'jf-machine'});
   });
 
+  test('Stremio-only bind skips Plex and Jellyfin when the profile has a debrid source', () async {
+    binder.dispose();
+    multiServerProvider.dispose();
+
+    final skipManager = _StremioOnlyManager();
+    manager = skipManager;
+    multiServerProvider = MultiServerProvider(manager, DataAggregationService(manager));
+    binder = ActiveProfileBinder(
+      activeProfile: activeProfile,
+      connections: connections,
+      profileConnections: profileConnections,
+      serverManager: manager,
+      multiServerProvider: multiServerProvider,
+      pinPrompt: (_, {String? errorMessage}) async => null,
+      shouldDeferInitialBind: (_) async => false,
+      stremioOnly: true,
+    );
+
+    final profile = await createActiveLocalProfile('local-stremio-only');
+    final plexAccount = PlexAccountConnection(
+      id: 'plex.account',
+      accountToken: 'account-token',
+      clientIdentifier: 'client-id',
+      accountLabel: 'Owner',
+      servers: [_server(accessToken: 'account-server-token')],
+      createdAt: DateTime(2026, 1, 1),
+    );
+    final jellyfin = _jellyfinConnection();
+    final debrid = DebridConnection(
+      id: 'debrid-1',
+      addonUrl: 'https://addon.example/manifest.json',
+      addonName: 'Stremio',
+      realDebridApiToken: '',
+      createdAt: DateTime(2026, 1, 1),
+    );
+    await connections.upsert(plexAccount);
+    await connections.upsert(jellyfin);
+    await connections.upsert(debrid);
+    for (final (connectionId, userIdentifier) in [
+      (plexAccount.id, 'home-user-uuid'),
+      (jellyfin.id, jellyfin.userId),
+      (debrid.id, ''),
+    ]) {
+      await profileConnections.upsert(
+        ProfileConnection(
+          profileId: profile.id,
+          connectionId: connectionId,
+          userToken: connectionId == plexAccount.id ? 'home-user-token' : null,
+          userIdentifier: userIdentifier,
+          tokenAcquiredAt: DateTime(2026, 1, 1),
+        ),
+      );
+    }
+
+    await binder.rebindActive();
+
+    expect(skipManager.plexCalls, 0);
+    expect(skipManager.jellyfinCalls, 0);
+    expect(skipManager.debridCalls, 1);
+    expect(activeProfile.lastBindingSucceeded, isTrue);
+    expect(multiServerProvider.expectedServerIds, [debrid.id]);
+  });
+
   group('Plex Home token cache policy', () {
     test('cold start uses cached token instead of forcing PIN revalidation', () {
       expect(shouldUsePlexHomeTokenCache(preVerified: false, hasBoundOnce: false), isTrue);
@@ -1145,6 +1208,35 @@ class _RecordingPlexManager extends MultiServerManager {
       updateServerStatus(ServerId(id), true);
     }
     return ids;
+  }
+}
+
+class _StremioOnlyManager extends MultiServerManager {
+  int plexCalls = 0;
+  int jellyfinCalls = 0;
+  int debridCalls = 0;
+
+  @override
+  Future<Set<String>> refreshTokensForProfile(
+    PlexAccountConnection connection, {
+    required String profileId,
+    Duration timeout = MediaServerTimeouts.perServerConnect,
+  }) async {
+    plexCalls++;
+    return const {};
+  }
+
+  @override
+  Future<bool> addJellyfinConnection(JellyfinConnection connection) async {
+    jellyfinCalls++;
+    return true;
+  }
+
+  @override
+  Future<bool> addDebridConnection(DebridConnection connection) async {
+    debridCalls++;
+    updateServerStatus(ServerId(connection.id), true);
+    return true;
   }
 }
 
