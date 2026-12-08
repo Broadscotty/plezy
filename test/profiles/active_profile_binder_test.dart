@@ -310,7 +310,7 @@ void main() {
     expect(multiServerProvider.expectedServerIds.toSet(), {'srv-1', 'jf-machine'});
   });
 
-  test('Stremio-only bind skips Plex and Jellyfin when the profile has a debrid source', () async {
+  test('Stremio-only startup binds debrid first, then Plex and Jellyfin in the background', () async {
     binder.dispose();
     multiServerProvider.dispose();
 
@@ -326,6 +326,13 @@ void main() {
       pinPrompt: (_, {String? errorMessage}) async => null,
       shouldDeferInitialBind: (_) async => false,
       stremioOnly: true,
+      plexAuth: PlexAuthService.forTesting(
+        http: MediaServerHttpClient(
+          client: MockClient(
+            (_) async => http.Response(jsonEncode([_serverJson()]), 200, headers: {'content-type': 'application/json'}),
+          ),
+        ),
+      ),
     );
 
     final profile = await createActiveLocalProfile('local-stremio-only');
@@ -366,11 +373,22 @@ void main() {
 
     await binder.rebindActive();
 
-    expect(skipManager.plexCalls, 0);
-    expect(skipManager.jellyfinCalls, 0);
-    expect(skipManager.debridCalls, 1);
+    // The awaited pass published only Stremio, so the splash can leave even
+    // while the legacy bind is still waiting on an unreachable server.
     expect(activeProfile.lastBindingSucceeded, isTrue);
-    expect(multiServerProvider.expectedServerIds, [debrid.id]);
+    expect(activeProfile.isBinding, isFalse);
+    expect(skipManager.debridCalls, 1);
+    expect(multiServerProvider.serverIds, [debrid.id]);
+
+    // The background pass is held at the Plex connect; releasing it must add
+    // Plex and Jellyfin without another rebind or app restart.
+    skipManager.releasePlex.complete();
+    await pumpUntil(() async => multiServerProvider.serverIds.toSet().containsAll({'srv-1', 'jf-machine'}));
+
+    expect(skipManager.plexCalls, 1);
+    expect(skipManager.jellyfinCalls, 1);
+    expect(skipManager.debridCalls, 1);
+    expect(multiServerProvider.expectedServerIds.toSet(), containsAll({debrid.id, 'srv-1', 'jf-machine'}));
   });
 
   group('Plex Home token cache policy', () {
@@ -1212,6 +1230,7 @@ class _RecordingPlexManager extends MultiServerManager {
 }
 
 class _StremioOnlyManager extends MultiServerManager {
+  final Completer<void> releasePlex = Completer<void>();
   int plexCalls = 0;
   int jellyfinCalls = 0;
   int debridCalls = 0;
@@ -1223,12 +1242,18 @@ class _StremioOnlyManager extends MultiServerManager {
     Duration timeout = MediaServerTimeouts.perServerConnect,
   }) async {
     plexCalls++;
-    return const {};
+    await releasePlex.future;
+    final ids = connection.servers.map((server) => server.clientIdentifier).toSet();
+    for (final id in ids) {
+      updateServerStatus(ServerId(id), true);
+    }
+    return ids;
   }
 
   @override
   Future<bool> addJellyfinConnection(JellyfinConnection connection) async {
     jellyfinCalls++;
+    updateServerStatus(ServerId(connection.serverMachineId), true);
     return true;
   }
 
