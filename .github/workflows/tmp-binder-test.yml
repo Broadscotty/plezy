@@ -2,6 +2,11 @@ name: Tmp Binder Test
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'lib/profiles/active_profile_binder.dart'
+      - 'test/profiles/active_profile_binder_test.dart'
+      - '.github/workflows/tmp-binder-test.yml'
 
 jobs:
   test:
