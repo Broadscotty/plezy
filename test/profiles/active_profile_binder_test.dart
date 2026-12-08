@@ -378,12 +378,12 @@ void main() {
     expect(activeProfile.lastBindingSucceeded, isTrue);
     expect(activeProfile.isBinding, isFalse);
     expect(skipManager.debridCalls, 1);
-    expect(multiServerProvider.serverIds, [debrid.id]);
+    expect(multiServerProvider.onlineServerIds, [debrid.id]);
 
     // The background pass is held at the Plex connect; releasing it must add
     // Plex and Jellyfin without another rebind or app restart.
     skipManager.releasePlex.complete();
-    await pumpUntil(() async => multiServerProvider.serverIds.toSet().containsAll({'srv-1', 'jf-machine'}));
+    await pumpUntil(() async => multiServerProvider.onlineServerIds.toSet().containsAll({'srv-1', 'jf-machine'}));
 
     expect(skipManager.plexCalls, 1);
     expect(skipManager.jellyfinCalls, 1);
