@@ -505,6 +505,22 @@ class ActiveProfileBinder {
       multiServerProvider.setExpectedVisibleServerIds(expectedServerIds);
       multiServerProvider.setVisibleServerIds(visibleServerIds);
       success = (profile.isLocal && !localProfileHasJoinRows) || visibleServerIds.isNotEmpty;
+
+      // Stremio-only startup skips the legacy backends in the awaited pass so
+      // an unreachable Plex/Jellyfin server can't hold the splash. Bind them
+      // now, unawaited, so they still become available once the app is up.
+      // Without this, adding a Plex server in Stremio-only mode registered the
+      // account but never connected it, and the next rebind removed it again.
+      if (skipLegacyBackends) {
+        unawaited(
+          _bindDeferredLegacyBackends(
+            profile: profile,
+            joinRows: joinRows,
+            connectionsById: connectionsById,
+            generation: generation,
+          ),
+        );
+      }
       // Once we've bound a profile with real servers in this session,
       // we've crossed the cold-start boundary — every subsequent rebind
       // is a user-initiated switch and must re-prompt for PIN where
@@ -529,6 +545,66 @@ class ActiveProfileBinder {
       );
     }
     return success;
+  }
+
+  /// Bind the Plex/Jellyfin connections that a Stremio-only startup left out
+  /// of the awaited pass. Runs after the splash has its visible Stremio
+  /// server, so a slow or unreachable legacy server delays nothing; when it
+  /// connects, its libraries are merged into the active profile's visibility
+  /// filter. Cancels itself if the active profile or bind generation changes.
+  Future<void> _bindDeferredLegacyBackends({
+    required Profile profile,
+    required List<ProfileConnection> joinRows,
+    required Map<String, Connection> connectionsById,
+    required int generation,
+  }) async {
+    try {
+      final results = await Future.wait(
+        [
+          if (profile.isPlexHome)
+            _bindPlexHome(
+              profile,
+              joinRows: joinRows,
+              connectionsById: connectionsById,
+              allowPinPrompt: false,
+              generation: generation,
+            ),
+          _bindJoinRows(
+            profile,
+            joinRows: joinRows,
+            connectionsById: connectionsById,
+            allowPinPrompt: false,
+            generation: generation,
+            skipLegacyBackends: false,
+            skipDebrid: true,
+          ),
+        ].map((future) => future.catchError((Object e, StackTrace st) {
+          appLogger.w('ActiveProfileBinder: deferred legacy bind arm failed', error: e, stackTrace: st);
+          return const _ProfileBindResult.empty();
+        })),
+      );
+      if (!_isCurrentBind(profile.id, generation)) return;
+
+      final visible = <String>{};
+      final expected = <String>{};
+      for (final result in results) {
+        visible.addAll(result.visibleServerIds);
+        expected.addAll(result.expectedServerIds);
+      }
+      if (visible.isEmpty && expected.isEmpty) return;
+
+      // Merge instead of replacing: the awaited pass already published the
+      // Stremio server, and a status emission may have promoted others.
+      final currentVisible = multiServerProvider.serverIds.toSet();
+      final currentExpected = multiServerProvider.expectedServerIds.toSet();
+      multiServerProvider.setExpectedVisibleServerIds({...currentExpected, ...expected});
+      multiServerProvider.setVisibleServerIds({...currentVisible, ...visible});
+      appLogger.i(
+        'ActiveProfileBinder: deferred legacy bind added ${visible.length} server(s) for ${profile.displayName}',
+      );
+    } catch (e, st) {
+      appLogger.w('ActiveProfileBinder: deferred legacy bind failed', error: e, stackTrace: st);
+    }
   }
 
   Set<String> _expectedServerIdsForProfile(
@@ -680,6 +756,7 @@ class ActiveProfileBinder {
     required bool allowPinPrompt,
     required int generation,
     required bool skipLegacyBackends,
+    bool skipDebrid = false,
   }) async {
     if (joinRows.isEmpty) {
       if (profile.isLocal) {
@@ -717,6 +794,7 @@ class ActiveProfileBinder {
           expected.add(conn.serverMachineId);
           futures.add(_bindJellyfin(conn, profileId: profile.id, generation: generation));
         case DebridConnection():
+          if (skipDebrid) break;
           expected.add(conn.id);
           futures.add(_bindDebrid(conn, profileId: profile.id, generation: generation));
       }

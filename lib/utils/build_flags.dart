@@ -2,12 +2,12 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 
 /// Build-time switch for the Stremio-focused fork.
 ///
-/// When enabled, the active-profile binder ignores Plex and Jellyfin
-/// connections as soon as the profile also has a Stremio/debrid connection.
-/// That keeps an unreachable legacy media server from holding the startup
-/// splash open for its connect timeout. The connections are not deleted; they
-/// stay in the database and can be used again by a build that does not set
-/// this flag.
+/// When enabled, the active-profile binder leaves Plex and Jellyfin
+/// connections out of the awaited startup pass as soon as the profile also has
+/// a Stremio/debrid connection. That keeps an unreachable legacy media server
+/// from holding the startup splash open for its connect timeout. The skipped
+/// connections are then bound in the background and join the profile once
+/// they connect.
 ///
 /// Defaults to on for release builds. Pass
 /// `--dart-define=STREMIO_ONLY=false` to keep Plex/Jellyfin binding in a

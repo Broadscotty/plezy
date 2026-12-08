@@ -21,7 +21,6 @@ import 'navigation/profile_session_screen.dart';
 import 'profiles/active_profile_binder.dart';
 import 'profiles/active_profile_provider.dart';
 import 'profiles/profile.dart';
-import 'profiles/profile_connection.dart';
 import 'profiles/profile_connection_cleanup.dart';
 import 'profiles/profile_connection_registry.dart';
 import 'profiles/profile_registry.dart';
@@ -37,7 +36,6 @@ import 'services/macos_window_service.dart';
 import 'services/native_window_service.dart';
 import 'services/fullscreen_state_manager.dart';
 import 'services/settings_service.dart';
-import 'utils/build_flags.dart';
 import 'utils/platform_detector.dart';
 import 'services/apple_tv_remote_touch_service.dart';
 import 'services/discord_rpc_service.dart';
@@ -1489,8 +1487,6 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
     // through `context` after async gaps trip the use_build_context_synchronously
     // lint, and reading early is safe because the registry is a singleton.
     final connectionRegistry = context.read<ConnectionRegistry>();
-    final activeProfileForStatus = context.read<ActiveProfileProvider>();
-    final profileConnectionsForStatus = context.read<ProfileConnectionRegistry>();
     final List<Connection> allConnections;
     try {
       allConnections = await connectionRegistry.list();
@@ -1523,21 +1519,10 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
       return;
     }
 
-    // Mirror the binder's Stremio-only decision on the splash: when the
-    // active profile has a Stremio source, don't show Plex/Jellyfin rows that
-    // are deliberately not being bound.
-    final activeProfileId = activeProfileForStatus.activeId;
-    final activeJoinRows = await _loadActiveJoinRowsForSplash(activeProfileId, profileConnectionsForStatus);
-    final connectionsById = {for (final conn in allConnections) conn.id: conn};
-    final activeHasDebrid = activeJoinRows.any((pc) => connectionsById[pc.connectionId] is DebridConnection);
-    final activeProfileValue = activeProfileForStatus.active;
-    final hideLegacyStatuses =
-        stremioOnlyBuild &&
-        activeHasDebrid &&
-        !(activeProfileValue != null && activeProfileValue.isPlexHome && activeProfileValue.plexProtected);
-    final startupConnections = hideLegacyStatuses
-        ? allConnections.where((conn) => conn is DebridConnection).toList(growable: false)
-        : allConnections;
+    // Legacy backends skipped by a Stremio-only startup bind in the
+    // background, so keep their rows on the splash and let their statuses
+    // fill in there. The splash does not wait for them.
+    final startupConnections = allConnections;
 
     if (mounted) {
       setState(() {
@@ -1681,21 +1666,6 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
         }
       });
     });
-  }
-
-  /// Best-effort read used by the splash to mirror the binder's Stremio-only
-  /// decision. A failure here must never block startup.
-  Future<List<ProfileConnection>> _loadActiveJoinRowsForSplash(
-    String? profileId,
-    ProfileConnectionRegistry registry,
-  ) async {
-    if (profileId == null) return const [];
-    try {
-      return await registry.listForProfile(profileId);
-    } catch (e) {
-      appLogger.w('Setup: failed to read active profile connections for splash', error: e);
-      return const [];
-    }
   }
 
   MultiServerManager _serverManagerFromContext() => context.read<MultiServerProvider>().serverManager;
