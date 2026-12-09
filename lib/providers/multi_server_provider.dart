@@ -89,6 +89,12 @@ class MultiServerProvider extends ChangeNotifier with DisposableChangeNotifierMi
     _serverManager.setVisibleServerIds(ids);
     _pruneLiveTvServersForVisibility();
     safeNotifyListeners();
+    // A server can connect while outside the filter (the profile bind sets
+    // visibility after clients come online), so its status event carried only
+    // the previously-visible ids. Re-notify now that it is visible: libraries
+    // providers key their delta fetch on this payload, and without it a
+    // deferred Plex bind connects but its libraries never load.
+    _notifyOnlineServersListeners();
     _refreshLiveTvAvailabilitySoon();
   }
 
@@ -113,6 +119,7 @@ class MultiServerProvider extends ChangeNotifier with DisposableChangeNotifierMi
       _serverManager.setVisibleServerIds({serverId});
       _expectedVisibleServerIds = {...?_expectedVisibleServerIds, serverId};
       safeNotifyListeners();
+      _notifyOnlineServersListeners();
       _refreshLiveTvAvailabilitySoon();
       return;
     }
@@ -120,6 +127,7 @@ class MultiServerProvider extends ChangeNotifier with DisposableChangeNotifierMi
     _serverManager.setVisibleServerIds({...current, serverId});
     _expectedVisibleServerIds = {...?_expectedVisibleServerIds, serverId};
     safeNotifyListeners();
+    _notifyOnlineServersListeners();
     _refreshLiveTvAvailabilitySoon();
   }
 
@@ -128,6 +136,17 @@ class MultiServerProvider extends ChangeNotifier with DisposableChangeNotifierMi
     if (filter == null) return;
     _liveTvServers.removeWhere((s) => !filter.contains(s.serverId));
     _hasLiveTv = _liveTvServers.isNotEmpty;
+  }
+
+  /// Deliver the current visibility-filtered online set to the data providers
+  /// that reload when the online set changes.
+  void _notifyOnlineServersListeners() {
+    if (_onlineServersListeners.isEmpty) return;
+    final online = Set<String>.unmodifiable(onlineServerIds);
+    if (online.isEmpty) return;
+    for (final listener in List.of(_onlineServersListeners)) {
+      listener(online);
+    }
   }
 
   void _refreshLiveTvAvailabilitySoon() {
