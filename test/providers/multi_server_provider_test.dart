@@ -111,6 +111,26 @@ void main() {
       p.dispose();
     });
 
+    test('admitting an already-online server re-notifies the online listeners', () async {
+      final p = MultiServerProvider(manager, aggregation);
+      final calls = <Set<String>>[];
+      p.addOnlineServersListener(calls.add);
+
+      // srv-2 connected while hidden behind the initial profile filter.
+      manager.updateServerStatus(ServerId('srv-1'), true);
+      manager.updateServerStatus(ServerId('srv-2'), true);
+      await Future<void>.delayed(Duration.zero);
+      p.setVisibleServerIds({'srv-1'});
+      expect(calls.last, {'srv-1'});
+
+      // Its status event already fired while it was filtered out, so making it
+      // visible must trigger another notification or libraries never load it.
+      p.setVisibleServerIds({'srv-1', 'srv-2'});
+      expect(calls.last, {'srv-1', 'srv-2'});
+
+      p.dispose();
+    });
+
     test('checkServerHealth with no clients completes without error', () async {
       final p = MultiServerProvider(manager, aggregation);
       // Empty clients map → no work, but the call must complete.
