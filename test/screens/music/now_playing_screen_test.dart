@@ -12,6 +12,7 @@ import 'package:plezy/providers/multi_server_provider.dart';
 import 'package:plezy/screens/music/now_playing_screen.dart';
 import 'package:plezy/services/data_aggregation_service.dart';
 import 'package:plezy/services/multi_server_manager.dart';
+import 'package:plezy/services/music/book_chapter_provider.dart';
 import 'package:plezy/services/music/music_playback_service.dart';
 import 'package:plezy/theme/mono_theme.dart';
 import 'package:plezy/utils/platform_detector.dart';
@@ -139,6 +140,9 @@ void main() {
             providers: [
               ChangeNotifierProvider<MultiServerProvider>.value(value: multiServerProvider),
               ChangeNotifierProvider<MusicPlaybackService>.value(value: service),
+              ChangeNotifierProvider<BookChapterProvider>(
+                create: (_) => BookChapterProvider(service: service, multiServer: multiServerProvider),
+              ),
             ],
             child: MaterialApp(
               theme: monoTheme(
