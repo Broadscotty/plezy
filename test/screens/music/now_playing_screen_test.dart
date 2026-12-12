@@ -155,6 +155,11 @@ void main() {
       ),
     );
     await tester.pump();
+    // The manager's 45s reconnect-probe timer would still be pending at the
+    // end of every test (addTearDown runs after the binding's timer check).
+    // No servers are registered here, so disposing now changes nothing the
+    // screen can observe — isServerOnline stays false, clients stay null.
+    manager.dispose();
   }
 
   for (final isTv in [false, true]) {
