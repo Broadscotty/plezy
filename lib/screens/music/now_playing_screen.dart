@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart' show DragStartBehavior, kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -49,6 +49,7 @@ import '../../widgets/music/lyrics_view.dart';
 import '../../widgets/music/repeat_mode.dart';
 import '../../widgets/optimized_media_image.dart';
 import '../../widgets/overlay_sheet.dart';
+import '../../widgets/video_controls/widgets/double_tap_feedback.dart';
 import 'queue_sheet.dart';
 
 /// Full-screen music player. Pushed via [openNowPlaying]; popping never
@@ -93,6 +94,22 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   late final AnimationController _dismissSettle;
   double _dismissSettleFrom = 0;
 
+  /// Double-tap seek on the artwork (handheld only): ±15s per double tap,
+  /// mirroring the video player's skip zones — while the feedback pill is
+  /// up, further taps on the same side stack another step immediately.
+  static const int _doubleTapSeekSeconds = 15;
+  late final DebouncedSeekAccumulator _doubleTapSeek;
+  String? _doubleTapSeekTrackKey;
+  DateTime? _lastArtworkTapTime;
+  bool _lastArtworkTapWasForward = true;
+  bool _showDoubleTapFeedback = false;
+  bool _doubleTapWasForward = true;
+  int _accumulatedSkipSeconds = 0;
+  double _doubleTapFeedbackOpacity = 0;
+  String? _doubleTapFeedbackTrackKey;
+  Timer? _doubleTapFeedbackTimer;
+  Timer? _doubleTapFeedbackHideTimer;
+
   final FocusNode _seekFocusNode = FocusNode(debugLabel: 'now_playing_seek');
   final FocusNode _overflowFocusNode = FocusNode(debugLabel: 'now_playing_overflow');
   final FocusNode _playPauseFocusNode = FocusNode(debugLabel: 'now_playing_play_pause');
@@ -106,6 +123,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     super.initState();
     _dismissSettle = AnimationController(vsync: this, duration: const Duration(milliseconds: 200))
       ..addListener(_onDismissSettleTick);
+    _doubleTapSeek = DebouncedSeekAccumulator(
+      currentPosition: () => context.read<MusicPlaybackService>().position,
+      duration: () => context.read<MusicPlaybackService>().duration ?? Duration.zero,
+      seek: (target) {
+        final service = context.read<MusicPlaybackService>();
+        if (service.currentTrack?.globalKey == _doubleTapSeekTrackKey) {
+          unawaited(service.seek(target));
+        }
+      },
+    );
   }
 
   @override
@@ -126,6 +153,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   @override
   void dispose() {
     _errorsSub?.cancel();
+    _doubleTapFeedbackTimer?.cancel();
+    _doubleTapFeedbackHideTimer?.cancel();
+    _doubleTapSeek.dispose();
     _dismissSettle.dispose();
     _dismissDrag.dispose();
     _seekFocusNode.dispose();
@@ -186,6 +216,101 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     if (_dismissDrag.value <= 0) return;
     _dismissSettleFrom = _dismissDrag.value;
     _dismissSettle.forward(from: 0);
+  }
+
+  /// Tap on the artwork area. The left/right 40% are the skip zones; the
+  /// middle strip is inert so a stray double tap on the centre of the art
+  /// does nothing. A lone tap has no action here, so pairing is manual
+  /// (same approach as the video skip zones) rather than a double-tap
+  /// recognizer that would compete with the swipe-down-to-dismiss drag.
+  void _onArtworkTapUp(TapUpDetails details, Size size, MediaItem track) {
+    if (size.width <= 0) return;
+    final dx = details.localPosition.dx;
+    final bool isForward;
+    if (dx < size.width * 0.4) {
+      isForward = false;
+    } else if (dx > size.width * 0.6) {
+      isForward = true;
+    } else {
+      _lastArtworkTapTime = null;
+      return;
+    }
+
+    // While the feedback pill is visible, every tap in the same-direction
+    // zone stacks another skip immediately — repeat skips cost one tap,
+    // not a fresh double-tap. A tap in the opposite zone falls through
+    // to pairing.
+    if (_showDoubleTapFeedback && _doubleTapFeedbackTrackKey == track.globalKey && _doubleTapWasForward == isForward) {
+      _applyDoubleTapSeek(isForward: isForward, track: track, stacking: true);
+      return;
+    }
+
+    final now = DateTime.now();
+    final isDoubleTap =
+        _lastArtworkTapTime != null &&
+        now.difference(_lastArtworkTapTime!) < kDoubleTapTimeout &&
+        _lastArtworkTapWasForward == isForward;
+    if (isDoubleTap) {
+      _lastArtworkTapTime = null;
+      _applyDoubleTapSeek(isForward: isForward, track: track, stacking: false);
+    } else {
+      _lastArtworkTapTime = now;
+      _lastArtworkTapWasForward = isForward;
+    }
+  }
+
+  void _applyDoubleTapSeek({required bool isForward, required MediaItem track, required bool stacking}) {
+    final service = context.read<MusicPlaybackService>();
+    final duration = service.duration;
+    if (duration == null || duration <= Duration.zero) return;
+    if (_doubleTapSeekTrackKey != track.globalKey) {
+      // Never rebase a seek for a new track from the previous track's
+      // still-pending target.
+      _doubleTapSeek.cancel();
+      _doubleTapSeekTrackKey = track.globalKey;
+    }
+    _accumulatedSkipSeconds = stacking ? _accumulatedSkipSeconds + _doubleTapSeekSeconds : _doubleTapSeekSeconds;
+    _showDoubleTapSeekFeedback(isForward: isForward, track: track);
+    final delta = Duration(seconds: isForward ? _doubleTapSeekSeconds : -_doubleTapSeekSeconds);
+    _doubleTapSeek.seekBy(delta);
+    // Flush now rather than after the accumulator's debounce: a double tap
+    // should land immediately. The accumulator keeps the pending target
+    // pinned, so stacking taps rebase from the target, not from a stale
+    // player position.
+    _doubleTapSeek.flush();
+  }
+
+  void _showDoubleTapSeekFeedback({required bool isForward, required MediaItem track}) {
+    // Cancel BOTH timers: a skip landing during the fade-out window must
+    // not leave the old hide timer pending, or it kills the fresh pill and
+    // zeroes the accumulated count mid-display.
+    _doubleTapFeedbackTimer?.cancel();
+    _doubleTapFeedbackHideTimer?.cancel();
+
+    setState(() {
+      _doubleTapWasForward = isForward;
+      _doubleTapFeedbackTrackKey = track.globalKey;
+      _showDoubleTapFeedback = true;
+      _doubleTapFeedbackOpacity = 1.0;
+    });
+
+    // Capture duration before timer to avoid context access in callback.
+    final slowDuration = tokens(context).slow;
+
+    // Fade out after delay (1200ms gives time to see value and keep tapping).
+    _doubleTapFeedbackTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (!mounted) return;
+      setState(() {
+        _doubleTapFeedbackOpacity = 0.0;
+      });
+      _doubleTapFeedbackHideTimer = Timer(slowDuration, () {
+        if (!mounted) return;
+        setState(() {
+          _showDoubleTapFeedback = false;
+          _accumulatedSkipSeconds = 0; // Reset when feedback hides.
+        });
+      });
+    });
   }
 
   /// Artist line tap — the track's grandparent is the artist. Mirrors the
@@ -713,7 +838,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     MediaServerClient? client, {
     bool tvArt = false,
   }) {
-    return AnimatedSwitcher(
+    final artwork = AnimatedSwitcher(
       duration: MonoMotion.fill(context),
       child: _showLyrics
           ? KeyedSubtree(
@@ -728,6 +853,36 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
               key: const ValueKey('now_playing_art'),
               child: _Artwork(track: track, client: client, tvSized: tvArt),
             ),
+    );
+    // Double-tap skip zones sit over the artwork only: handheld touch, not
+    // TV/desktop, and never over the lyrics pane (its scrollable must keep
+    // the drag arena). The swipe-down-to-dismiss drag on the portrait
+    // layout still wins over a tap once the pointer actually moves.
+    if (_showLyrics || tvArt || !PlatformDetector.isHandheld(context)) return artwork;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        artwork,
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, constraints) => GestureDetector(
+              key: const ValueKey('now_playing_double_tap_seek'),
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (details) => _onArtworkTapUp(details, constraints.biggest, track),
+            ),
+          ),
+        ),
+        if (_showDoubleTapFeedback && _doubleTapFeedbackTrackKey == track.globalKey)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _doubleTapFeedbackOpacity,
+                duration: tokens(context).slow,
+                child: DoubleTapFeedback(isForward: _doubleTapWasForward, seconds: _accumulatedSkipSeconds),
+              ),
+            ),
+          ),
+      ],
     );
   }
 

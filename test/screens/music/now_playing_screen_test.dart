@@ -109,14 +109,20 @@ void main() {
     PlatformDetector.debugSetIsDesktopOSOverride(null);
   });
 
-  Future<void> pumpNowPlaying(WidgetTester tester, _FakeMusicService service, {required bool isTv}) async {
+  Future<void> pumpNowPlaying(
+    WidgetTester tester,
+    _FakeMusicService service, {
+    required bool isTv,
+    Size size = const Size(1200, 700),
+    bool mobile = false,
+  }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 700);
+    tester.view.physicalSize = size;
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
 
     TvDetectionService.debugSetAppleTVOverride(isTv);
-    PlatformDetector.debugSetIsDesktopOSOverride(!isTv);
+    PlatformDetector.debugSetIsDesktopOSOverride(mobile ? false : !isTv);
 
     final manager = MultiServerManager();
     final multiServerProvider = MultiServerProvider(manager, DataAggregationService(manager));
@@ -135,7 +141,9 @@ void main() {
               ChangeNotifierProvider<MusicPlaybackService>.value(value: service),
             ],
             child: MaterialApp(
-              theme: monoTheme(dark: true).copyWith(platform: isTv ? TargetPlatform.android : TargetPlatform.windows),
+              theme: monoTheme(
+                dark: true,
+              ).copyWith(platform: isTv || mobile ? TargetPlatform.android : TargetPlatform.windows),
               home: const NowPlayingScreen(),
             ),
           ),
@@ -222,5 +230,67 @@ void main() {
     await tester.pump();
 
     expect(seekSlider().value, 0);
+  });
+
+  group('double-tap seek on the artwork', () {
+    Future<_FakeMusicService> pumpMobile(WidgetTester tester) async {
+      final service = _FakeMusicService(
+        track: _track(id: 'book', title: 'Chapter One', album: 'Audiobook', year: 2026),
+        context: const MusicPlayContext(title: 'Queue', kind: MusicPlayContextKind.tracks),
+      );
+      await pumpNowPlaying(tester, service, isTv: false, mobile: true, size: const Size(400, 800));
+      service.emitPosition(const Duration(seconds: 60));
+      await tester.pump();
+      return service;
+    }
+
+    Future<void> tapArtwork(WidgetTester tester, double xFraction) async {
+      final rect = tester.getRect(find.byKey(const ValueKey('now_playing_double_tap_seek')));
+      await tester.tapAt(Offset(rect.left + rect.width * xFraction, rect.center.dy));
+      await tester.pump();
+    }
+
+    testWidgets('double tap right seeks +15s, stacking tap adds another 15s, double tap left rewinds', (tester) async {
+      final service = await pumpMobile(tester);
+
+      await tapArtwork(tester, 0.9);
+      expect(service.seeks, isEmpty, reason: 'a lone tap must not seek');
+
+      await tapArtwork(tester, 0.9);
+      expect(service.seeks, [const Duration(seconds: 75)]);
+
+      // Feedback pill is up: one more tap on the same side stacks.
+      await tapArtwork(tester, 0.9);
+      expect(service.seeks, [const Duration(seconds: 75), const Duration(seconds: 90)]);
+
+      // Opposite side needs a fresh double tap.
+      await tapArtwork(tester, 0.1);
+      expect(service.seeks, hasLength(2));
+      await tapArtwork(tester, 0.1);
+      expect(service.seeks.last, const Duration(seconds: 75));
+
+      // Let the feedback pill and seek-settle timers run out.
+      await tester.pump(const Duration(seconds: 15));
+    });
+
+    testWidgets('double tap in the middle strip does nothing', (tester) async {
+      final service = await pumpMobile(tester);
+
+      await tapArtwork(tester, 0.5);
+      await tapArtwork(tester, 0.5);
+
+      expect(service.seeks, isEmpty);
+    });
+
+    testWidgets('no double-tap zones on desktop', (tester) async {
+      final service = _FakeMusicService(
+        track: _track(id: 'book', title: 'Chapter One', album: 'Audiobook', year: 2026),
+        context: const MusicPlayContext(title: 'Queue', kind: MusicPlayContextKind.tracks),
+      );
+      await pumpNowPlaying(tester, service, isTv: false);
+
+      expect(find.byKey(const ValueKey('now_playing_double_tap_seek')), findsNothing);
+      expect(service.seeks, isEmpty);
+    });
   });
 }
