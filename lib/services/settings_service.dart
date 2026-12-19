@@ -504,6 +504,14 @@ class SettingsService extends BaseSharedPreferencesService {
     defaultValue: 1.0,
     transform: (v) => v.clamp(minimumPlaybackRate, maximumPlaybackRate),
   );
+
+  /// Audiobook-only pitch multiplier (music player). Video playback never
+  /// reads this; see MusicPlaybackService.playbackPitch.
+  static final defaultPlaybackPitch = DoublePref(
+    'default_playback_pitch',
+    defaultValue: 1.0,
+    transform: clampPlaybackPitch,
+  );
   static final defaultBoxFitMode = IntPref('default_box_fit_mode', transform: (v) => v.clamp(0, 2));
   static final displaySwitchDelay = IntPref('display_switch_delay', transform: (v) => v.clamp(0, 10));
 
@@ -905,6 +913,7 @@ class SettingsService extends BaseSharedPreferencesService {
     dvConversionMode,
     musicVolume,
     defaultPlaybackSpeed,
+    defaultPlaybackPitch,
     defaultBoxFitMode,
     autoPlayNextEpisode,
     useExoPlayer,

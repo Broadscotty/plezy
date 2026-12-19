@@ -1077,7 +1077,8 @@
     "nextTrack": "Следующий трек",
     "repeat": "Повтор",
     "repeatAll": "Повторять все",
-    "repeatOne": "Повторять один"
+    "repeatOne": "Повторять один",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Смотреть вместе",

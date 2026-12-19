@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 
+import '../../focus/focusable_button.dart';
 import '../../widgets/focusable_list_tile.dart';
 import '../../i18n/strings.g.dart';
 import '../../services/music/music_playback_service.dart';
@@ -17,9 +18,12 @@ Future<void> showSpeedSheet(BuildContext context) {
   return OverlaySheetController.of(context).show<void>(showDragHandle: true, builder: (_) => const SpeedSheet());
 }
 
-/// Speed picker for the music player. Mirrors the video player's preset list
-/// (0.25x–8x) and persists the selection as the default playback speed so an
-/// audiobook user's pace survives track changes and restarts.
+/// Speed + pitch picker for the music player. Speed mirrors the video
+/// player's preset list (0.25x–8x); pitch is audiobook-only (0.75x–1.25x in
+/// 0.05 steps, independent of speed). Both persist as defaults so an
+/// audiobook user's pace and narrator pitch survive track changes and
+/// restarts. Choosing a speed closes the sheet (as before); choosing a
+/// pitch keeps it open so the change can be auditioned and adjusted.
 class SpeedSheet extends StatelessWidget {
   const SpeedSheet({super.key});
 
@@ -43,11 +47,14 @@ class SpeedSheet extends StatelessWidget {
     8.0,
   ];
 
+  static const List<double> pitchPresets = [0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25];
+
   @override
   Widget build(BuildContext context) {
     final service = context.watch<MusicPlaybackService>();
     final colorScheme = Theme.of(context).colorScheme;
     final currentRate = service.playbackSpeed;
+    final currentPitch = service.playbackPitch;
 
     return Column(
       mainAxisSize: .min,
@@ -60,7 +67,7 @@ class SpeedSheet extends StatelessWidget {
           ),
         ),
         ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 420),
+          constraints: const BoxConstraints(maxHeight: 300),
           child: ListView.builder(
             shrinkWrap: true,
             itemCount: presets.length,
@@ -77,6 +84,44 @@ class SpeedSheet extends StatelessWidget {
                 },
               );
             },
+          ),
+        ),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(t.music.pitch, style: Theme.of(context).textTheme.titleSmall)),
+              Text(
+                formatPlaybackRate(currentPitch, normalAtOne: true),
+                style: TextStyle(fontSize: 13, color: colorScheme.primary),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final pitch in pitchPresets)
+                  FocusableButton(
+                    onPressed: () => service.setPlaybackPitch(pitch),
+                    child: ChoiceChip(
+                      label: Text(formatPlaybackRate(pitch, normalAtOne: true)),
+                      selected: (currentPitch - pitch).abs() < 0.01,
+                      onSelected: (_) => service.setPlaybackPitch(pitch),
+                      labelStyle: TextStyle(
+                        color: (currentPitch - pitch).abs() < 0.01 ? colorScheme.onPrimary : colorScheme.onSurface,
+                      ),
+                      selectedColor: colorScheme.primary,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ],

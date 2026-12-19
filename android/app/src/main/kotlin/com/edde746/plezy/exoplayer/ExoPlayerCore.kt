@@ -29,6 +29,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackGroup
@@ -113,6 +114,8 @@ class ExoPlayerCore(private val activity: Activity) : Player.Listener {
     private const val MAX_AUDIO_RECOVERY_ATTEMPTS = 2
     private const val MIN_PLAYBACK_SPEED = 0.25f
     private const val MAX_PLAYBACK_SPEED = 8f
+    private const val MIN_PLAYBACK_PITCH = 0.75f
+    private const val MAX_PLAYBACK_PITCH = 1.25f
     private const val FPS_SAMPLE_COUNT = 8
     private const val AUDIO_BOUNCE_TIMEOUT_MS = 1000L
 
@@ -234,6 +237,11 @@ class ExoPlayerCore(private val activity: Activity) : Player.Listener {
   // disable tunneling.
   private var audioPassthroughEnabled: Boolean = false
   private var audioNormalizationEnabled: Boolean = false
+
+  // Audiobook pitch multiplier (1.0 = original). Non-1.0 pitch runs in the
+  // sink's decoded-PCM pipeline (Sonic), so it blocks direct/bitstream
+  // output and disables tunneling, like normalization/downmix.
+  private var playbackPitch: Float = 1f
 
   // Stereo downmix: runs as a ChannelMixingAudioProcessor inside the sink's
   // decoded-PCM pipeline, so encoded audio is force-decoded while enabled.
@@ -2017,6 +2025,9 @@ class ExoPlayerCore(private val activity: Activity) : Player.Listener {
     val mimeType = format.sampleMimeType ?: return false
     // Loudness normalization needs decoded PCM for the audiofx chain to act on.
     if (audioNormalizationEnabled && isEncodedAudioMimeType(mimeType)) return true
+    // Pitch shifting likewise only processes decoded PCM; bitstream output
+    // would bypass it entirely.
+    if (playbackPitch != 1f && isEncodedAudioMimeType(mimeType)) return true
     // Stereo downmix runs in the sink's PCM pipeline; bitstream output would
     // bypass it, so encoded audio is force-decoded while downmix is on
     // (overrides the passthrough preference — Android TV defaults it on).
@@ -2381,6 +2392,7 @@ class ExoPlayerCore(private val activity: Activity) : Player.Listener {
     val audioDelayActive = (renderersFactory?.audioDelayUs?.get() ?: 0L) != 0L
     return tunnelingUserEnabled &&
       (player.playbackParameters.speed == 1f) &&
+      (playbackPitch == 1f) &&
       !tunnelingDisabledForCodec &&
       !tunnelingDisabledForAssSubtitles &&
       !audioDelayActive &&
@@ -2392,7 +2404,7 @@ class ExoPlayerCore(private val activity: Activity) : Player.Listener {
     currentTunneledPlayback = shouldTunnel
     val speed = exoPlayer?.playbackParameters?.speed ?: 1f
     val audioDelayActive = (renderersFactory?.audioDelayUs?.get() ?: 0L) != 0L
-    emitLog("info", "tunneling", "Toggling tunneling=$shouldTunnel (reason=$reason, user=$tunnelingUserEnabled, speed=$speed, audioCodecDisabled=$tunnelingDisabledForAudioCodec, videoCodecDisabled=$tunnelingDisabledForVideoCodec, decodedPcmDisabled=$tunnelingDisabledForDecodedPcm, audioRecoveryDisabled=$tunnelingDisabledForAudioRecovery, assSubtitlesDisabled=$tunnelingDisabledForAssSubtitles, audioDelay=$audioDelayActive, audioNormalization=$audioNormalizationEnabled)")
+    emitLog("info", "tunneling", "Toggling tunneling=$shouldTunnel (reason=$reason, user=$tunnelingUserEnabled, speed=$speed, pitch=$playbackPitch, audioCodecDisabled=$tunnelingDisabledForAudioCodec, videoCodecDisabled=$tunnelingDisabledForVideoCodec, decodedPcmDisabled=$tunnelingDisabledForDecodedPcm, audioRecoveryDisabled=$tunnelingDisabledForAudioRecovery, assSubtitlesDisabled=$tunnelingDisabledForAssSubtitles, audioDelay=$audioDelayActive, audioNormalization=$audioNormalizationEnabled)")
     return true
   }
 
@@ -3372,9 +3384,44 @@ class ExoPlayerCore(private val activity: Activity) : Player.Listener {
 
   fun setPlaybackSpeed(speed: Float) {
     val clampedSpeed = speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+    // Media3 setPlaybackSpeed preserves the current pitch.
     exoPlayer?.setPlaybackSpeed(clampedSpeed)
     updateTunnelingState("speed changed")
     delegate?.onPropertyChange("speed", clampedSpeed.toDouble())
+  }
+
+  fun setPlaybackPitch(pitch: Float) {
+    val clampedPitch = if (pitch.isFinite()) pitch.coerceIn(MIN_PLAYBACK_PITCH, MAX_PLAYBACK_PITCH) else 1f
+    val crossedUnity = (playbackPitch == 1f) != (clampedPitch == 1f)
+    playbackPitch = clampedPitch
+    exoPlayer?.let { player ->
+      player.playbackParameters = PlaybackParameters(player.playbackParameters.speed, clampedPitch)
+    }
+    delegate?.onPropertyChange("pitch", clampedPitch.toDouble())
+    if (exoPlayer == null || !crossedUnity) {
+      if (exoPlayer != null) updateTunnelingState("pitch changed")
+      return
+    }
+    // Crossing 1.0 flips the direct-output verdict. A selector change only
+    // re-inits the audio renderer when tunneling flips; otherwise bounce it
+    // so the sink re-evaluates (same reasoning as setAudioNormalization).
+    // While normalization/downmix already hold output on decoded PCM the
+    // verdict cannot flip.
+    val tunnelingWillFlip = calculateTunnelingEnabled() != currentTunneledPlayback
+    val outputEncoding = lastAudioTrackConfig?.encoding
+    val selectedMime = selectedAudioFormat()?.sampleMimeType
+    val needsBounce = !tunnelingWillFlip &&
+      !audioDownmixEnabled &&
+      !audioNormalizationEnabled &&
+      outputEncoding != null &&
+      selectedMime != null &&
+      isEncodedAudioMimeType(selectedMime) &&
+      (if (clampedPitch != 1f) !isPcmEncoding(outputEncoding) else isPcmEncoding(outputEncoding))
+    if (needsBounce) {
+      startAudioRendererBounce("pitch")
+    } else {
+      updateTunnelingState("pitch changed")
+    }
   }
 
   fun selectAudioTrack(trackId: String) {
@@ -3765,6 +3812,7 @@ class ExoPlayerCore(private val activity: Activity) : Player.Listener {
       "totalBufferedDurationMs" to player.totalBufferedDuration,
       // Playback state
       "playbackSpeed" to player.playbackParameters.speed,
+      "playbackPitch" to player.playbackParameters.pitch,
       "isPlaying" to player.isPlaying,
       "playbackState" to player.playbackState,
       // DV conversion (query extractor's track output, which is set during extraction)
@@ -3808,6 +3856,7 @@ class ExoPlayerCore(private val activity: Activity) : Player.Listener {
     if (currentTunneledPlayback) return "Active"
     if (!tunnelingUserEnabled) return "Disabled by user"
     if (player.playbackParameters.speed != 1f) return "Off (speed ≠ 1×)"
+    if (playbackPitch != 1f) return "Off (pitch ≠ 1×)"
     if (audioNormalizationEnabled) return "Off (loudness normalization)"
     if (tunnelingDisabledForAudioRecovery) return "Off (audio recovery)"
     if (tunnelingDisabledForDecodedPcm) return "Off (decoded PCM)"

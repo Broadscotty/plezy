@@ -179,6 +179,7 @@ class SettingsExportService {
       SettingsService.downmixCenterBoost,
       SettingsService.subtitlePosition,
       SettingsService.defaultPlaybackSpeed,
+      SettingsService.defaultPlaybackPitch,
       SettingsService.defaultBoxFitMode,
       SettingsService.displaySwitchDelay,
       SettingsService.themeMode,

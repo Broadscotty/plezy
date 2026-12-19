@@ -177,6 +177,20 @@ class ExoPlayerPluginTest {
   }
 
   @Test
+  fun setPitchBeforeInitializeQueuesPitchForFallbackReplay() {
+    val plugin = ExoPlayerPlugin()
+    val result = RecordingResult()
+
+    plugin.onMethodCall(MethodCall("setPitch", mapOf("pitch" to 0.9)), result)
+
+    assertEquals(1, result.completionCount)
+    assertEquals(null, result.errorCode)
+    @Suppress("UNCHECKED_CAST")
+    val pending = getField(plugin, "pendingMpvProperties") as Map<String, String>
+    assertEquals("0.9", pending["pitch"])
+  }
+
+  @Test
   fun fallbackWithoutActivityReturnsNotInitializedOnce() {
     val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     val core = MpvPlayerCore(activity, true) { _, _ -> Unit }
@@ -810,6 +824,7 @@ class ExoPlayerPluginTest {
     FallbackPropertyCase("pause", null, "pause" to "yes"),
     FallbackPropertyCase("setVolume", mapOf("volume" to 25), "volume" to "25.0"),
     FallbackPropertyCase("setRate", mapOf("rate" to 1.5), "speed" to "1.5"),
+    FallbackPropertyCase("setPitch", mapOf("pitch" to 0.9), "pitch" to "0.9"),
     FallbackPropertyCase("selectAudioTrack", mapOf("trackId" to "2"), "aid" to "2"),
     FallbackPropertyCase("selectSubtitleTrack", emptyMap<String, Any?>(), "sid" to "no"),
     FallbackPropertyCase(

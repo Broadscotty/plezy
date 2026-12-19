@@ -19,7 +19,9 @@ import 'package:plezy/services/music/music_playback_service.dart';
 import 'package:plezy/services/music/music_playback_service_impl.dart';
 import 'package:plezy/services/music/music_source_resolver.dart';
 import 'package:plezy/services/playback_coordinator.dart';
+import 'package:plezy/services/settings_service.dart';
 import '../../test_helpers/media_items.dart';
+import '../../test_helpers/prefs.dart';
 
 const _trackDuration = Duration(minutes: 3);
 
@@ -64,6 +66,7 @@ class FakePlayer implements Player {
   final bufferCtrl = StreamController<Duration>.broadcast(sync: true);
   final volumeCtrl = StreamController<double>.broadcast(sync: true);
   final rateCtrl = StreamController<double>.broadcast(sync: true);
+  final pitchCtrl = StreamController<double>.broadcast(sync: true);
   final tracksCtrl = StreamController<Tracks>.broadcast(sync: true);
   final trackCtrl = StreamController<TrackSelection>.broadcast(sync: true);
   final logCtrl = StreamController<PlayerLog>.broadcast(sync: true);
@@ -86,6 +89,7 @@ class FakePlayer implements Player {
     buffer: bufferCtrl.stream,
     volume: volumeCtrl.stream,
     rate: rateCtrl.stream,
+    pitch: pitchCtrl.stream,
     tracks: tracksCtrl.stream,
     track: trackCtrl.stream,
     log: logCtrl.stream,
@@ -105,6 +109,8 @@ class FakePlayer implements Player {
   final List<Media?> setNextCalls = [];
   final List<Duration> seeks = [];
   final List<double> volumes = [];
+  final List<double> rates = [];
+  final List<double> pitches = [];
   Completer<void>? playGate;
   Completer<void>? pauseGate;
   final List<_CallGate> _openGates = [];
@@ -165,6 +171,7 @@ class FakePlayer implements Player {
     bufferCtrl.close();
     volumeCtrl.close();
     rateCtrl.close();
+    pitchCtrl.close();
     tracksCtrl.close();
     trackCtrl.close();
     logCtrl.close();
@@ -294,7 +301,18 @@ class FakePlayer implements Player {
   Future<void> setVolume(double volume) async => volumes.add(volume);
 
   @override
-  Future<void> setRate(double rate) async {}
+  Future<void> setRate(double rate) async {
+    rates.add(rate);
+    _state = _state.copyWith(rate: rate);
+    rateCtrl.add(rate);
+  }
+
+  @override
+  Future<void> setPitch(double pitch) async {
+    pitches.add(pitch);
+    _state = _state.copyWith(pitch: pitch);
+    pitchCtrl.add(pitch);
+  }
 
   @override
   Future<void> setAudioDevice(AudioDevice device) async {}
@@ -742,6 +760,57 @@ void main() {
     writer.gates[2].complete();
     await recovered;
     expect(writer.inFlight, 0);
+  });
+
+  test('pitch applies, clamps, survives speed changes, and reapplies after advance', () async {
+    await h.playTracks([t1, t2]);
+    expect(h.player.pitches, isEmpty);
+
+    await h.service.setPlaybackPitch(0.9);
+    expect(h.service.playbackPitch, 0.9);
+    expect(h.player.pitches, [0.9]);
+
+    // Speed and pitch are independent.
+    await h.service.setPlaybackSpeed(1.5);
+    expect(h.player.rates, [1.5]);
+    expect(h.service.playbackPitch, 0.9);
+    expect(h.player.pitches, [0.9]);
+
+    // Manual advance re-opens, so pitch is re-applied to the player.
+    await h.service.next();
+    await pumpEventQueue();
+    expect(h.player.pitches, [0.9, 0.9]);
+
+    await h.service.setPlaybackPitch(2.0);
+    expect(h.service.playbackPitch, 1.25);
+    await h.service.setPlaybackPitch(0.1);
+    expect(h.service.playbackPitch, 0.75);
+  });
+
+  test('pitch persists and is restored on service creation', () async {
+    resetSharedPreferencesForTest();
+    SettingsService.resetForTesting();
+    final settings = await SettingsService.getInstance();
+    await settings.write(SettingsService.defaultPlaybackPitch, 0.85);
+
+    final restored = _Harness.create();
+    try {
+      expect(restored.service.playbackPitch, 0.85);
+      await restored.playTracks([t1]);
+      // Applied on player creation and again after open (mirrors speed);
+      // PlayerNative dedupes the second write natively.
+      expect(restored.player.pitches, [0.85, 0.85]);
+
+      await restored.service.setPlaybackPitch(0.95);
+      expect(settings.read(SettingsService.defaultPlaybackPitch), 0.95);
+    } finally {
+      restored.service.dispose();
+      for (final player in restored.players) {
+        player.closeControllers();
+      }
+      restored.controls.closeControllers();
+      restored.serverManager.dispose();
+    }
   });
 
   test('playFromList opens the first track and arms the second', () async {

@@ -1068,7 +1068,8 @@
     "nextTrack": "下一首",
     "repeat": "重複播放",
     "repeatAll": "全部重複播放",
-    "repeatOne": "單曲重複播放"
+    "repeatOne": "單曲重複播放",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "一起看",

@@ -1077,7 +1077,8 @@
     "nextTrack": "Następny utwór",
     "repeat": "Powtarzaj",
     "repeatAll": "Powtarzaj wszystko",
-    "repeatOne": "Powtarzaj jeden"
+    "repeatOne": "Powtarzaj jeden",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Oglądaj razem",

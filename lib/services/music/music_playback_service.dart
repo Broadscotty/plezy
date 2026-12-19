@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../media/lyrics.dart';
 import '../../media/media_item.dart';
+import '../../media/playback_rate.dart';
 
 /// Repeat behavior of the music queue.
 enum MusicRepeatMode { off, all, one }
@@ -57,6 +58,12 @@ abstract class MusicPlaybackService extends ChangeNotifier {
   /// [minimumPlaybackRate] / [maximumPlaybackRate].
   double get playbackSpeed;
   Future<void> setPlaybackSpeed(double speed);
+
+  /// Current audiobook pitch multiplier (1.0 = original pitch), independent
+  /// of [playbackSpeed]. Bounded by [minimumPlaybackPitch] /
+  /// [maximumPlaybackPitch] and persisted across restarts.
+  double get playbackPitch;
+  Future<void> setPlaybackPitch(double pitch);
 
   /// Full queue in playback order (shuffle already applied).
   List<MediaItem> get queue;
@@ -248,6 +255,11 @@ class StubMusicPlaybackService extends MusicPlaybackService {
   double get playbackSpeed => 1.0;
   @override
   Future<void> setPlaybackSpeed(double speed) async {}
+
+  @override
+  double get playbackPitch => 1.0;
+  @override
+  Future<void> setPlaybackPitch(double pitch) async {}
 
   @override
   double get volume => 100;

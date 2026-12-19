@@ -32,6 +32,9 @@ class PlayerStreams {
   /// Stream of playback rate changes.
   final Stream<double> rate;
 
+  /// Stream of audio pitch multiplier changes.
+  final Stream<double> pitch;
+
   /// Stream of available tracks updates.
   final Stream<Tracks> tracks;
 
@@ -93,6 +96,7 @@ class PlayerStreams {
     required this.buffer,
     required this.volume,
     required this.rate,
+    this.pitch = const Stream<double>.empty(),
     required this.tracks,
     required this.track,
     required this.log,

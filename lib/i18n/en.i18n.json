@@ -1073,7 +1073,8 @@
     "nextTrack": "Next track",
     "repeat": "Repeat",
     "repeatAll": "Repeat all",
-    "repeatOne": "Repeat one"
+    "repeatOne": "Repeat one",
+    "pitch": "Pitch"
   },
   "watchTogether": {
     "title": "Watch Together",

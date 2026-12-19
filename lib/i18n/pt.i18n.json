@@ -1071,7 +1071,8 @@
     "nextTrack": "Próxima faixa",
     "repeat": "Repetir",
     "repeatAll": "Repetir tudo",
-    "repeatOne": "Repetir uma faixa"
+    "repeatOne": "Repetir uma faixa",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Assistir Juntos",

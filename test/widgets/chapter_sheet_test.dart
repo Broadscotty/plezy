@@ -120,5 +120,8 @@ class _FakePlayer implements Player {
   Future<void> seek(Duration position) async => seeks.add(position);
 
   @override
+  Future<void> setPitch(double pitch) async {}
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

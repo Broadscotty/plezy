@@ -1068,7 +1068,8 @@
     "nextTrack": "다음 곡",
     "repeat": "반복",
     "repeatAll": "전체 반복",
-    "repeatOne": "한 곡 반복"
+    "repeatOne": "한 곡 반복",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "함께 보기",

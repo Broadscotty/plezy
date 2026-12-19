@@ -12,6 +12,7 @@ class PlayerState {
   final Duration buffer;
   final double volume;
   final double rate;
+  final double pitch;
   final Tracks tracks;
   final TrackSelection track;
   final AudioDevice audioDevice;
@@ -28,6 +29,7 @@ class PlayerState {
     this.buffer = Duration.zero,
     this.volume = 100.0,
     this.rate = 1.0,
+    this.pitch = 1.0,
     this.tracks = const Tracks(),
     this.track = const TrackSelection(),
     this.audioDevice = AudioDevice.auto,
@@ -45,6 +47,7 @@ class PlayerState {
     Duration? buffer,
     double? volume,
     double? rate,
+    double? pitch,
     Tracks? tracks,
     TrackSelection? track,
     AudioDevice? audioDevice,
@@ -61,6 +64,7 @@ class PlayerState {
       buffer: buffer ?? this.buffer,
       volume: volume ?? this.volume,
       rate: rate ?? this.rate,
+      pitch: pitch ?? this.pitch,
       tracks: tracks ?? this.tracks,
       track: track ?? this.track,
       audioDevice: audioDevice ?? this.audioDevice,

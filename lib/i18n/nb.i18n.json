@@ -1071,7 +1071,8 @@
     "nextTrack": "Neste spor",
     "repeat": "Gjenta",
     "repeatAll": "Gjenta alle",
-    "repeatOne": "Gjenta ett spor"
+    "repeatOne": "Gjenta ett spor",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Se sammen",

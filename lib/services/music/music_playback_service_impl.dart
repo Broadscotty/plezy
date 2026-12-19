@@ -115,6 +115,10 @@ class MusicPlaybackServiceImpl extends MusicPlaybackService with WidgetsBindingO
   double _playbackSpeed = SettingsService.instanceOrNull
           ?.read(SettingsService.defaultPlaybackSpeed) ??
       1.0;
+
+  /// Persisted audiobook pitch, re-applied alongside [_playbackSpeed].
+  /// Independent of speed: changing one never resets the other.
+  double _playbackPitch = SettingsService.instanceOrNull?.read(SettingsService.defaultPlaybackPitch) ?? 1.0;
   // One settings write stays in flight while rapid updates replace the single
   // pending slot. The drain intentionally survives service disposal.
   double? _pendingVolumeWrite;
@@ -426,6 +430,7 @@ class MusicPlaybackServiceImpl extends MusicPlaybackService with WidgetsBindingO
       // open, so gapless auto-advance would otherwise drop an audiobook's
       // chosen pace at every track boundary.
       unawaited(_reapplyPlaybackSpeed());
+      unawaited(_reapplyPlaybackPitch());
       _bindTrackServices(track, source);
     } finally {
       // A stale open must never release a newer open's ownership. Only a
@@ -587,6 +592,7 @@ class MusicPlaybackServiceImpl extends MusicPlaybackService with WidgetsBindingO
     _wirePlayerStreams(player);
     if (_volume != 100.0) unawaited(player.setVolume(_volume));
     if (_playbackSpeed != 1.0) unawaited(_reapplyPlaybackSpeed());
+    if (_playbackPitch != 1.0) unawaited(_reapplyPlaybackPitch());
     return player;
   }
 
@@ -692,6 +698,10 @@ class MusicPlaybackServiceImpl extends MusicPlaybackService with WidgetsBindingO
     _consecutiveFailures = 0;
     appLogger.d('Music: transition received "${adopted.track.title}" → cursor ${_queue.cursor}');
     _setStatus(MusicPlaybackStatus.playing, forceNotify: true);
+    // Gapless advance keeps the same core, so pitch should already hold;
+    // re-apply anyway (a no-op write when unchanged) in case a backend
+    // resets it per file like mpv does speed per open.
+    unawaited(_reapplyPlaybackPitch());
     _bindTrackServices(_currentTrack!, adopted.source);
     _requestArmNext();
   }
@@ -1062,6 +1072,38 @@ class MusicPlaybackServiceImpl extends MusicPlaybackService with WidgetsBindingO
       await player.setRate(_playbackSpeed);
     } catch (e) {
       appLogger.d('Failed to reapply music playback speed $_playbackSpeed', error: e);
+    }
+  }
+
+  @override
+  double get playbackPitch => _playbackPitch;
+
+  @override
+  Future<void> setPlaybackPitch(double pitch) async {
+    final clamped = clampPlaybackPitch(pitch);
+    if ((clamped - _playbackPitch).abs() < 0.001) return;
+    _playbackPitch = clamped;
+    notifyListeners();
+    final player = _player;
+    if (player != null) {
+      try {
+        await player.setPitch(clamped);
+      } catch (e) {
+        appLogger.d('Failed to apply music playback pitch $clamped', error: e);
+      }
+    }
+    final settings = SettingsService.instanceOrNull;
+    if (settings != null) await settings.write(SettingsService.defaultPlaybackPitch, clamped);
+  }
+
+  /// Pitch twin of [_reapplyPlaybackSpeed]. No-op at 1.0.
+  Future<void> _reapplyPlaybackPitch() async {
+    final player = _player;
+    if (player == null || _playbackPitch == 1.0) return;
+    try {
+      await player.setPitch(_playbackPitch);
+    } catch (e) {
+      appLogger.d('Failed to reapply music playback pitch $_playbackPitch', error: e);
     }
   }
 
