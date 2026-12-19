@@ -19,8 +19,9 @@ Future<void> showSpeedSheet(BuildContext context) {
 }
 
 /// Speed + pitch picker for the music player. Speed mirrors the video
-/// player's preset list (0.25x–8x); pitch is audiobook-only (0.75x–1.25x in
-/// 0.05 steps, independent of speed). Both persist as defaults so an
+/// player's preset list (0.25x–8x); pitch is audiobook-only (just 0.95x /
+/// normal / 1.05x, a subtle narrator-voice preference independent of
+/// speed). Both persist as defaults so an
 /// audiobook user's pace and narrator pitch survive track changes and
 /// restarts. Choosing a speed closes the sheet (as before); choosing a
 /// pitch keeps it open so the change can be auditioned and adjusted.
@@ -47,7 +48,7 @@ class SpeedSheet extends StatelessWidget {
     8.0,
   ];
 
-  static const List<double> pitchPresets = [0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25];
+  static const List<double> pitchPresets = [0.95, 1.0, 1.05];
 
   @override
   Widget build(BuildContext context) {
