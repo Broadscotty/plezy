@@ -54,13 +54,13 @@ void main() {
     final service = await pumpSheet(tester);
 
     expect(find.text('Pitch'), findsOneWidget);
-    expect(SpeedSheet.pitchPresets, [0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25]);
+    expect(SpeedSheet.pitchPresets, [0.95, 1.0, 1.05]);
 
-    await tester.tap(find.text('0.9x'));
+    await tester.tap(find.text('0.95x'));
     await tester.pumpAndSettle();
 
-    expect(service.appliedPitches, [0.9]);
-    expect(service.playbackPitch, 0.9);
+    expect(service.appliedPitches, [0.95]);
+    expect(service.playbackPitch, 0.95);
     // Sheet stays open so the pitch can be auditioned/adjusted.
     expect(find.text('Pitch'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -70,7 +70,7 @@ void main() {
     await pumpSheet(tester, size: const Size(850, 1000));
 
     expect(find.text('Pitch'), findsOneWidget);
-    expect(find.text('1.25x'), findsWidgets);
+    expect(find.text('1.05x'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }
