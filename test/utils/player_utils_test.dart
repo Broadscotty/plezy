@@ -44,5 +44,8 @@ class _FakePlayer implements Player {
   PlayerState get state => _state;
 
   @override
+  Future<void> setPitch(double pitch) async {}
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

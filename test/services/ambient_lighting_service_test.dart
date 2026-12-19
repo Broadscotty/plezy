@@ -78,5 +78,8 @@ class _AmbientPlayer implements Player {
   }
 
   @override
+  Future<void> setPitch(double pitch) async {}
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

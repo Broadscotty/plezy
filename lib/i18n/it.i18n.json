@@ -1071,7 +1071,8 @@
     "nextTrack": "Brano successivo",
     "repeat": "Ripeti",
     "repeatAll": "Ripeti tutto",
-    "repeatOne": "Ripeti il brano"
+    "repeatOne": "Ripeti il brano",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Guarda insieme",

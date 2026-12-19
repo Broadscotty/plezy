@@ -1071,7 +1071,8 @@
     "nextTrack": "Следваща песен",
     "repeat": "Повтаряне",
     "repeatAll": "Повтаряне на всички",
-    "repeatOne": "Повтаряне на една"
+    "repeatOne": "Повтаряне на една",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Гледане заедно",

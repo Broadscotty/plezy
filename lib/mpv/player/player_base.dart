@@ -179,6 +179,7 @@ abstract class PlayerBase with PlayerStreamControllersMixin implements Player {
     ('eof-reached', 'flag'),
     ('volume', 'double'),
     ('speed', 'double'),
+    ('pitch', 'double'),
     ('aid', 'string'),
     ('sid', 'string'),
   ];
@@ -304,6 +305,14 @@ abstract class PlayerBase with PlayerStreamControllersMixin implements Player {
         if (rate != null) {
           _state = _state.copyWith(rate: rate);
           rateController.add(rate);
+        }
+        break;
+
+      case 'pitch':
+        final pitch = _finiteDouble(value);
+        if (pitch != null) {
+          _state = _state.copyWith(pitch: pitch);
+          pitchController.add(pitch);
         }
         break;
 

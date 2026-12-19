@@ -1071,7 +1071,8 @@
     "nextTrack": "Nächster Titel",
     "repeat": "Wiederholen",
     "repeatAll": "Alle wiederholen",
-    "repeatOne": "Titel wiederholen"
+    "repeatOne": "Titel wiederholen",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Gemeinsam Schauen",

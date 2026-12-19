@@ -55,9 +55,9 @@ abstract class Player {
 
   /// Whether audio passthrough (bitstream output) is currently active.
   ///
-  /// [setRate] with a non-1.0 rate tears passthrough down, so callers that
-  /// adjust the rate transiently (e.g. sync micro-corrections) must check
-  /// this first.
+  /// [setRate] or [setPitch] with a non-1.0 value tears passthrough down, so
+  /// callers that adjust either transiently (e.g. sync micro-corrections)
+  /// must check this first.
   bool get audioPassthroughActive;
 
   /// Texture ID for Flutter's Texture widget (video rendering).
@@ -162,6 +162,14 @@ abstract class Player {
   ///
   /// [rate] - Playback rate from [minimumPlaybackRate] to [maximumPlaybackRate] (1.0 = normal speed).
   Future<void> setRate(double rate);
+
+  /// Set the audio pitch multiplier without changing playback speed.
+  ///
+  /// [pitch] is clamped to [minimumPlaybackPitch]–[maximumPlaybackPitch]
+  /// (1.0 = original pitch). Independent of [setRate]: changing one must not
+  /// reset the other. Non-1.0 pitch requires decoded audio, so it disables
+  /// audio passthrough/tunneling while active.
+  Future<void> setPitch(double pitch);
 
   /// Set the audio output device.
   ///

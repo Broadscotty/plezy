@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
 
+import '../../../media/playback_rate.dart';
 import '../../../services/device_performance.dart';
 import '../../../services/settings_service.dart';
 import '../../models.dart';
@@ -255,6 +256,17 @@ class PlayerAndroid extends PlayerBase {
   }
 
   @override
+  Future<void> setPitch(double pitch) async {
+    final clamped = clampPlaybackPitch(pitch);
+    await invoke('setPitch', {'pitch': clamped});
+    // Keep the mpv property flowing through setMpvProperty so the plugin's
+    // pendingMpvProperties replay applies pitch if ExoPlayer falls back to
+    // mpv (mirrors normalization/downmix). While the fallback is already
+    // active this is a duplicate write of the same value.
+    await invoke('setMpvProperty', {'name': 'pitch', 'value': clamped.toString()});
+  }
+
+  @override
   Future<void> setProperty(String name, String value) async {
     if (disposed) return;
     switch (name) {
@@ -270,6 +282,9 @@ class PlayerAndroid extends PlayerBase {
         break;
       case 'speed':
         await setRate(double.tryParse(value) ?? 1.0);
+        break;
+      case 'pitch':
+        await setPitch(double.tryParse(value) ?? 1.0);
         break;
       case 'demuxer-max-bytes':
         _bufferSizeBytes = int.tryParse(value);
@@ -382,6 +397,8 @@ class PlayerAndroid extends PlayerBase {
         return state.volume.toString();
       case 'speed':
         return state.rate.toString();
+      case 'pitch':
+        return state.pitch.toString();
       case 'time-pos':
         return (state.position.inMilliseconds / 1000.0).toString();
       case 'duration':

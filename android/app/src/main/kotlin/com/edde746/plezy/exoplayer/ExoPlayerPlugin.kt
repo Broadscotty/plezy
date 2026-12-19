@@ -214,6 +214,7 @@ class ExoPlayerPlugin :
       "seek" -> handleSeek(call, result)
       "setVolume" -> handleSetVolume(call, result)
       "setRate" -> handleSetRate(call, result)
+      "setPitch" -> handleSetPitch(call, result)
       "selectAudioTrack" -> handleSelectAudioTrack(call, result)
       "selectSubtitleTrack" -> handleSelectSubtitleTrack(call, result)
       "addSubtitleTrack" -> handleAddSubtitleTrack(call, result)
@@ -322,6 +323,9 @@ class ExoPlayerPlugin :
         }
         // Seed from this device's persisted calibration, falling back to the Dart perf-tier proxy.
         core.seedAssVideoLatencyFrames(assVideoLatencyFrames)
+        // Pitch set before initialize was queued in pendingMpvProperties
+        // (for mpv fallback replay); apply it to ExoPlayer too.
+        pendingMpvProperties["pitch"]?.toFloatOrNull()?.let { core.setPlaybackPitch(it) }
         core.setVisible(false)
 
         Log.d(TAG, "Initialized: true")
@@ -876,6 +880,27 @@ class ExoPlayerPlugin :
     }
     activity?.runOnUiThread {
       playerCore?.setPlaybackSpeed(rate)
+      result.success(null)
+    } ?: result.success(null)
+  }
+
+  private fun handleSetPitch(call: MethodCall, result: MethodChannel.Result) {
+    val pitch = call.argument<Number>("pitch")?.toFloat()
+
+    if (pitch == null) {
+      result.error("INVALID_ARGS", "Missing 'pitch'", null)
+      return
+    }
+
+    if (usingMpvFallback) {
+      handleFallbackMpvProperty("pitch", pitch.toString(), result)
+      return
+    }
+    // Queue for a later ExoPlayer→mpv fallback replay as well; Dart also
+    // sends setMpvProperty, but keep the plugin correct on its own.
+    pendingMpvProperties["pitch"] = pitch.toString()
+    activity?.runOnUiThread {
+      playerCore?.setPlaybackPitch(pitch)
       result.success(null)
     } ?: result.success(null)
   }

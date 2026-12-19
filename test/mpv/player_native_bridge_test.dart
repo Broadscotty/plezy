@@ -1025,6 +1025,45 @@ void main() {
     );
   });
 
+  test('pitch tears down passthrough, clamps, and restores it at unity', () async {
+    final propertyWrites = <(String, String)>[];
+    await withMockPlayerChannels(
+      methodChannelName: 'com.plezy/mpv_player',
+      eventChannelName: 'com.plezy/mpv_player/events',
+      methodHandler: (call) async {
+        if (call.method == 'initialize') return true;
+        if (call.method == 'setProperty') {
+          final arguments = call.arguments as Map;
+          propertyWrites.add((arguments['name'] as String, arguments['value'] as String));
+        }
+        return null;
+      },
+      testBody: () async {
+        final player = PlayerNative();
+        try {
+          await player.setAudioPassthrough(true);
+          expect(player.audioPassthroughActive, isTrue);
+
+          await player.setPitch(0.9);
+          expect(player.audioPassthroughActive, isFalse);
+          expect(propertyWrites.where((w) => w.$1 == 'pitch').map((w) => w.$2), ['0.9']);
+          // Passthrough left before pitch was applied.
+          final spdifOff = propertyWrites.lastIndexWhere((w) => w.$1 == 'audio-spdif' && w.$2 == '');
+          final pitchWrite = propertyWrites.indexWhere((w) => w.$1 == 'pitch');
+          expect(spdifOff, lessThan(pitchWrite));
+
+          await player.setPitch(2.0);
+          expect(propertyWrites.where((w) => w.$1 == 'pitch').map((w) => w.$2), ['0.9', '1.25']);
+
+          await player.setPitch(1.0);
+          expect(player.audioPassthroughActive, isTrue);
+        } finally {
+          await player.dispose();
+        }
+      },
+    );
+  });
+
   for (final channel in [
     (label: 'video', method: 'com.plezy/mpv_player', events: 'com.plezy/mpv_player/events', audio: false),
     (label: 'audio', method: 'com.plezy/mpv_audio_player', events: 'com.plezy/mpv_audio_player/events', audio: true),

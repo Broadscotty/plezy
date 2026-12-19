@@ -13,6 +13,7 @@ mixin PlayerStreamControllersMixin {
   final bufferController = StreamController<Duration>.broadcast();
   final volumeController = StreamController<double>.broadcast();
   final rateController = StreamController<double>.broadcast();
+  final pitchController = StreamController<double>.broadcast();
   final tracksController = StreamController<Tracks>.broadcast();
   final trackController = StreamController<TrackSelection>.broadcast();
   final logController = StreamController<PlayerLog>.broadcast();
@@ -39,6 +40,7 @@ mixin PlayerStreamControllersMixin {
       buffer: bufferController.stream,
       volume: volumeController.stream,
       rate: rateController.stream,
+      pitch: pitchController.stream,
       tracks: tracksController.stream,
       track: trackController.stream,
       log: logController.stream,
@@ -66,6 +68,7 @@ mixin PlayerStreamControllersMixin {
     await bufferController.close();
     await volumeController.close();
     await rateController.close();
+    await pitchController.close();
     await tracksController.close();
     await trackController.close();
     await logController.close();

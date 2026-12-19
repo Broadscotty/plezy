@@ -1068,7 +1068,8 @@
     "nextTrack": "次の曲",
     "repeat": "リピート",
     "repeatAll": "全曲リピート",
-    "repeatOne": "1曲リピート"
+    "repeatOne": "1曲リピート",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "一緒に見る",

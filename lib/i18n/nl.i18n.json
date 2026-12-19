@@ -1071,7 +1071,8 @@
     "nextTrack": "Volgend nummer",
     "repeat": "Herhalen",
     "repeatAll": "Alles herhalen",
-    "repeatOne": "Eén herhalen"
+    "repeatOne": "Eén herhalen",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Samen kijken",

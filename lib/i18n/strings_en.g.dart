@@ -3092,6 +3092,9 @@ class Translations$music$en {
 
 	/// en: 'Repeat one'
 	String get repeatOne => 'Repeat one';
+
+	/// en: 'Pitch'
+	String get pitch => 'Pitch';
 }
 
 // Path: watchTogether
@@ -6181,6 +6184,7 @@ extension on Translations {
 			'music.repeat' => 'Repeat',
 			'music.repeatAll' => 'Repeat all',
 			'music.repeatOne' => 'Repeat one',
+			'music.pitch' => 'Pitch',
 			'watchTogether.title' => 'Watch Together',
 			'watchTogether.description' => 'Watch content in sync with friends and family',
 			'watchTogether.createSession' => 'Create Session',
@@ -6224,11 +6228,11 @@ extension on Translations {
 			'watchTogether.joinInstructions' => 'Enter the host\'s session code to join.',
 			'watchTogether.failedToCreate' => 'Failed to create session',
 			'watchTogether.failedToJoin' => 'Failed to join session',
+			_ => null,
+		} ?? switch (path) {
 			'watchTogether.sessionCodeCopied' => 'Session code copied to clipboard',
 			'watchTogether.relayUnreachable' => 'Relay server unreachable. ISP blocking may prevent Watch Together.',
 			'watchTogether.reconnectingToHost' => 'Reconnecting to host...',
-			_ => null,
-		} ?? switch (path) {
 			'watchTogether.currentPlayback' => 'Current Playback',
 			'watchTogether.joinCurrentPlayback' => 'Join Current Playback',
 			'watchTogether.joinCurrentPlaybackDescription' => 'Jump back into what the host is currently watching',

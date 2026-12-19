@@ -1071,7 +1071,8 @@
     "nextTrack": "Næste nummer",
     "repeat": "Gentag",
     "repeatAll": "Gentag alle",
-    "repeatOne": "Gentag ét nummer"
+    "repeatOne": "Gentag ét nummer",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Se sammen",

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../../media/media_display_criteria.dart';
+import '../../media/playback_rate.dart';
 import '../../utils/app_logger.dart';
 import '../models.dart';
 import 'player_base.dart';
@@ -17,9 +18,10 @@ typedef _AudioStateRequest = ({
   int downmixCenterBoostDb,
   bool downmixNormalize,
   double rate,
+  double pitch,
 });
 
-typedef _AudioStateGenerations = ({int passthrough, int normalization, int downmix, int rate});
+typedef _AudioStateGenerations = ({int passthrough, int normalization, int downmix, int rate, int pitch});
 
 /// MPV-backed player for platforms where AetherEngine is not the native route.
 class PlayerNative extends PlayerBase {
@@ -203,6 +205,7 @@ class PlayerNative extends PlayerBase {
   }
 
   double _requestedRate = 1.0;
+  double _requestedPitch = 1.0;
 
   Future<void> _ensureInitialized() async {
     if (initialized) return;
@@ -640,6 +643,13 @@ class PlayerNative extends PlayerBase {
   }
 
   @override
+  Future<void> setPitch(double pitch) {
+    if (_nativeCoreUnavailable) return Future<void>.value();
+    _requestedPitch = clampPlaybackPitch(pitch);
+    return _enqueueAudioStateReconciliation(_pitchAudioField);
+  }
+
+  @override
   Future<void> setAudioDevice(AudioDevice device) async {
     if (_nativeCoreUnavailable) return;
     await setProperty('audio-device', device.name);
@@ -673,11 +683,31 @@ class PlayerNative extends PlayerBase {
           downmixCenterBoostDb: accepted.downmixCenterBoostDb,
           downmixNormalize: accepted.downmixNormalize,
           rate: rate,
+          pitch: accepted.pitch,
         );
       } else {
         // The native bridge may accept custom mpv speed syntax. Its numeric
         // value is unknown, so the next typed setRate must write explicitly.
         _currentRate = double.nan;
+      }
+    }
+    if (synchronizeRate && name == 'pitch') {
+      final pitch = double.tryParse(value);
+      if (pitch != null && pitch.isFinite) {
+        _currentPitch = pitch;
+        _requestedPitch = pitch;
+        final accepted = _acceptedAudioState;
+        _acceptedAudioState = (
+          passthrough: accepted.passthrough,
+          normalization: accepted.normalization,
+          downmix: accepted.downmix,
+          downmixCenterBoostDb: accepted.downmixCenterBoostDb,
+          downmixNormalize: accepted.downmixNormalize,
+          rate: accepted.rate,
+          pitch: pitch,
+        );
+      } else {
+        _currentPitch = double.nan;
       }
     }
   }
@@ -741,6 +771,7 @@ class PlayerNative extends PlayerBase {
   static const int _normalizationAudioField = 1 << 1;
   static const int _downmixAudioField = 1 << 2;
   static const int _rateAudioField = 1 << 3;
+  static const int _pitchAudioField = 1 << 4;
 
   bool _passthroughRequested = false;
   bool _passthroughActive = false;
@@ -753,10 +784,12 @@ class PlayerNative extends PlayerBase {
   bool _downmixNormalize = false;
   bool _activeDownmixNormalize = false;
   double _currentRate = 1.0;
+  double _currentPitch = 1.0;
   int _passthroughGeneration = 0;
   int _normalizationGeneration = 0;
   int _downmixGeneration = 0;
   int _rateGeneration = 0;
+  int _pitchGeneration = 0;
   _AudioStateRequest _acceptedAudioState = const (
     passthrough: false,
     normalization: false,
@@ -764,6 +797,7 @@ class PlayerNative extends PlayerBase {
     downmixCenterBoostDb: 0,
     downmixNormalize: false,
     rate: 1.0,
+    pitch: 1.0,
   );
 
   @override
@@ -781,6 +815,7 @@ class PlayerNative extends PlayerBase {
     downmixCenterBoostDb: _downmixCenterBoostDb,
     downmixNormalize: _downmixNormalize,
     rate: _requestedRate,
+    pitch: _requestedPitch,
   );
 
   _AudioStateRequest _rebaseAudioState(_AudioStateRequest accepted, _AudioStateRequest requested, int fields) => (
@@ -792,6 +827,7 @@ class PlayerNative extends PlayerBase {
         : accepted.downmixCenterBoostDb,
     downmixNormalize: fields & _downmixAudioField != 0 ? requested.downmixNormalize : accepted.downmixNormalize,
     rate: fields & _rateAudioField != 0 ? requested.rate : accepted.rate,
+    pitch: fields & _pitchAudioField != 0 ? requested.pitch : accepted.pitch,
   );
 
   void _restoreFailedRequestedFields(_AudioStateRequest previous, int fields, _AudioStateGenerations generations) {
@@ -809,6 +845,9 @@ class PlayerNative extends PlayerBase {
     if (fields & _rateAudioField != 0 && generations.rate == _rateGeneration) {
       _requestedRate = previous.rate;
     }
+    if (fields & _pitchAudioField != 0 && generations.pitch == _pitchGeneration) {
+      _requestedPitch = previous.pitch;
+    }
   }
 
   Future<void> _enqueueAudioStateReconciliation(int fields) {
@@ -817,11 +856,13 @@ class PlayerNative extends PlayerBase {
     if (fields & _normalizationAudioField != 0) ++_normalizationGeneration;
     if (fields & _downmixAudioField != 0) ++_downmixGeneration;
     if (fields & _rateAudioField != 0) ++_rateGeneration;
+    if (fields & _pitchAudioField != 0) ++_pitchGeneration;
     final generations = (
       passthrough: _passthroughGeneration,
       normalization: _normalizationGeneration,
       downmix: _downmixGeneration,
       rate: _rateGeneration,
+      pitch: _pitchGeneration,
     );
     final operation = _audioStateTail.then((_) => _reconcileAudioState(requested, fields, generations));
     _audioStateTail = operation.catchError((Object _, StackTrace _) {});
@@ -865,7 +906,8 @@ class PlayerNative extends PlayerBase {
     bool forceNormalization = false,
   }) async {
     if (_nativeCoreUnavailable) return;
-    final passthroughShouldBeActive = target.passthrough && target.rate == 1.0 && !target.downmix;
+    final passthroughShouldBeActive =
+        target.passthrough && target.rate == 1.0 && target.pitch == 1.0 && !target.downmix;
 
     // mpv cannot scaletempo compressed audio and filters cannot process a
     // bitstream. Always leave passthrough before applying either state.
@@ -875,6 +917,10 @@ class PlayerNative extends PlayerBase {
     if (_currentRate != target.rate) {
       await _setProperty('speed', target.rate.toString(), synchronizeRate: false);
       _currentRate = target.rate;
+    }
+    if (_currentPitch != target.pitch) {
+      await _setProperty('pitch', target.pitch.toString(), synchronizeRate: false);
+      _currentPitch = target.pitch;
     }
     if (forceDownmix ||
         _downmixActive != target.downmix ||

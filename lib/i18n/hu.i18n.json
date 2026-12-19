@@ -1071,7 +1071,8 @@
     "nextTrack": "Következő szám",
     "repeat": "Ismétlés",
     "repeatAll": "Összes ismétlése",
-    "repeatOne": "Egy szám ismétlése"
+    "repeatOne": "Egy szám ismétlése",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Watch Together (Közös nézés)",

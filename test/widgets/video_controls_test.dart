@@ -1949,6 +1949,9 @@ class _FakeSyncPlayer implements Player {
   }
 
   @override
+  Future<void> setPitch(double pitch) async {}
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -2001,6 +2004,9 @@ class _FakeSubtitleVisibilityPlayer implements Player {
     propertyValues.add(value);
     return writes[propertyValues.length - 1].future;
   }
+
+  @override
+  Future<void> setPitch(double pitch) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

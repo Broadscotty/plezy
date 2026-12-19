@@ -1071,7 +1071,8 @@
     "nextTrack": "Nästa låt",
     "repeat": "Upprepa",
     "repeatAll": "Upprepa alla",
-    "repeatOne": "Upprepa en låt"
+    "repeatOne": "Upprepa en låt",
+    "pitch": ""
   },
   "watchTogether": {
     "title": "Titta tillsammans",
