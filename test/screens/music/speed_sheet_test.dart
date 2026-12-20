@@ -53,7 +53,7 @@ void main() {
   testWidgets('pitch presets apply without closing the sheet', (tester) async {
     final service = await pumpSheet(tester);
 
-    expect(find.text('Pitch'), findsOneWidget);
+    expect(find.textContaining('Pitch'), findsOneWidget);
     expect(SpeedSheet.pitchPresets, [0.95, 1.0, 1.05]);
 
     await tester.tap(find.text('0.95x'));
@@ -62,14 +62,24 @@ void main() {
     expect(service.appliedPitches, [0.95]);
     expect(service.playbackPitch, 0.95);
     // Sheet stays open so the pitch can be auditioned/adjusted.
-    expect(find.text('Pitch'), findsOneWidget);
+    expect(find.textContaining('Pitch'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('everything is centred', (tester) async {
+    await pumpSheet(tester);
+
+    final sheetCentre = tester.getSize(find.byType(SpeedSheet)).width / 2;
+    expect(tester.getRect(find.byType(Wrap)).center.dx, closeTo(sheetCentre, 1));
+    expect(tester.getCenter(find.textContaining('Pitch')).dx, closeTo(sheetCentre, 1));
+    expect(tester.getCenter(find.text('0.25x')).dx, closeTo(sheetCentre, 1));
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('renders without overflow at Fold-open width', (tester) async {
     await pumpSheet(tester, size: const Size(850, 1000));
 
-    expect(find.text('Pitch'), findsOneWidget);
+    expect(find.textContaining('Pitch'), findsOneWidget);
     expect(find.text('1.05x'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
