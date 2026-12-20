@@ -8,7 +8,6 @@ import '../../i18n/strings.g.dart';
 import '../../services/music/music_playback_service.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/app_icon.dart';
-import '../../widgets/bottom_sheet_header.dart';
 import '../../widgets/overlay_sheet.dart';
 
 /// Open the playback-speed sheet for the music player (audiobooks).
@@ -60,11 +59,36 @@ class SpeedSheet extends StatelessWidget {
     return Column(
       mainAxisSize: .min,
       children: [
-        BottomSheetHeader(
-          title: t.videoSettings.playbackSpeed,
-          action: Text(
-            formatPlaybackRate(currentRate, normalAtOne: true),
-            style: TextStyle(fontSize: 13, color: colorScheme.primary),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor)),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(width: 48),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: t.videoSettings.playbackSpeed,
+                    children: [
+                      TextSpan(
+                        text: '  ${formatPlaybackRate(currentRate, normalAtOne: true)}',
+                        style: TextStyle(fontSize: 13, color: colorScheme.primary),
+                      ),
+                    ],
+                  ),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ),
+              ExcludeFocusTraversal(
+                child: IconButton(
+                  icon: const AppIcon(Symbols.close_rounded, fill: 1),
+                  onPressed: () => OverlaySheetController.closeAdaptive(context),
+                ),
+              ),
+            ],
           ),
         ),
         ConstrainedBox(
@@ -77,8 +101,22 @@ class SpeedSheet extends StatelessWidget {
               final isSelected = (currentRate - speed).abs() < 0.01;
               final label = formatPlaybackRate(speed, normalAtOne: true);
               return FocusableListTile(
-                title: Text(label, style: TextStyle(color: isSelected ? colorScheme.primary : null)),
-                trailing: isSelected ? AppIcon(Symbols.check_rounded, fill: 1, color: colorScheme.primary) : null,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                title: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: isSelected ? colorScheme.primary : null),
+                    ),
+                    if (isSelected)
+                      Positioned(
+                        right: 0,
+                        child: AppIcon(Symbols.check_rounded, fill: 1, color: colorScheme.primary),
+                      ),
+                  ],
+                ),
                 onTap: () async {
                   await service.setPlaybackSpeed(speed);
                   if (context.mounted) OverlaySheetController.of(context).close();
@@ -90,21 +128,26 @@ class SpeedSheet extends StatelessWidget {
         const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(
-            children: [
-              Expanded(child: Text(t.music.pitch, style: Theme.of(context).textTheme.titleSmall)),
-              Text(
-                formatPlaybackRate(currentPitch, normalAtOne: true),
-                style: TextStyle(fontSize: 13, color: colorScheme.primary),
-              ),
-            ],
+          child: Text.rich(
+            TextSpan(
+              text: t.music.pitch,
+              children: [
+                TextSpan(
+                  text: '  ${formatPlaybackRate(currentPitch, normalAtOne: true)}',
+                  style: TextStyle(fontSize: 13, color: colorScheme.primary),
+                ),
+              ],
+            ),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
           child: Align(
-            alignment: Alignment.centerLeft,
+            alignment: Alignment.center,
             child: Wrap(
+              alignment: WrapAlignment.center,
               spacing: 8,
               runSpacing: 8,
               children: [
