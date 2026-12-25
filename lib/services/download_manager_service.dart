@@ -1493,6 +1493,10 @@ class DownloadManagerService {
             downloadArtwork: !artworkSettled,
           );
         }
+        // Supplementary work runs on completed videos. Re-emit the durable
+        // status so no artwork/subtitle progress event can leave the UI
+        // believing the video itself is downloading again.
+        await _emitDurableStatus(globalKey);
       } catch (e, st) {
         appLogger.w('Deferred supplementary downloads failed for $globalKey', error: e, stackTrace: st);
       }
@@ -2716,7 +2720,7 @@ class DownloadManagerService {
     if (metadata.serverId == null) return false;
 
     try {
-      _emitProgress(globalKey, DownloadStatus.downloading, 0, currentFile: 'artwork');
+      await _emitSupplementaryProgress(globalKey, currentFile: 'artwork');
 
       final serverId = metadata.serverId!;
       final specs = client.resolveDownloadArtwork(metadata);
@@ -2725,7 +2729,7 @@ class DownloadManagerService {
       final storedThumbPath = metadata.thumbPath == null ? null : artworkStorageKey(metadata.thumbPath!);
       await _database.updateArtworkPaths(globalKey: globalKey, thumbPath: storedThumbPath);
 
-      _emitProgressWithArtwork(globalKey, thumbPath: storedThumbPath);
+      await _emitSupplementaryProgress(globalKey, currentFile: 'artwork', thumbPath: storedThumbPath);
       appLogger.d(artworkSettled ? 'Artwork downloaded for $globalKey' : 'Artwork remains incomplete for $globalKey');
       return artworkSettled;
     } catch (e, st) {
@@ -2790,7 +2794,7 @@ class DownloadManagerService {
     MediaServerClient client, {
     int? showYear,
   }) async {
-    _emitProgress(globalKey, DownloadStatus.downloading, 0, currentFile: 'subtitles');
+    await _emitSupplementaryProgress(globalKey, currentFile: 'subtitles');
     var allSettled = true;
 
     for (final subtitle in subtitles) {
@@ -2878,24 +2882,63 @@ class DownloadManagerService {
     );
   }
 
-  /// Emit progress update with artwork paths so DownloadProvider can sync
-  void _emitProgressWithArtwork(String globalKey, {String? thumbPath}) {
+  /// Whether the durable row for [globalKey] is a completed download.
+  Future<bool> isDownloadCompleted(String globalKey) async {
+    final row = await _database.getDownloadedMedia(globalKey);
+    return row?.status == DownloadStatus.completed.index;
+  }
+
+  /// Emit supplementary (artwork/subtitle) progress without lying about the
+  /// video's own status. During initial completion the row is still
+  /// downloading, so progress reads downloading; during deferred repair the
+  /// row is completed and must stay completed in the UI — emitting
+  /// downloading there hid finished episodes from the TV tab and made them
+  /// look queued for re-download on every startup.
+  Future<void> _emitSupplementaryProgress(String globalKey, {required String currentFile, String? thumbPath}) async {
     if (_disposed) return;
-    // Emit a progress update containing artwork path
-    // The status is preserved as downloading since artwork is just one step
+    final row = await _database.getDownloadedMedia(globalKey);
+    final completed = row?.status == DownloadStatus.completed.index;
     _progressController.add(
       DownloadProgress(
         globalKey: globalKey,
-        status: DownloadStatus.downloading,
-        progress: 0,
-        currentFile: 'artwork',
+        status: completed ? DownloadStatus.completed : DownloadStatus.downloading,
+        progress: completed ? 100 : 0,
+        downloadedBytes: row?.downloadedBytes ?? 0,
+        totalBytes: row?.totalBytes ?? 0,
+        currentFile: currentFile,
         thumbPath: thumbPath,
+      ),
+    );
+  }
+
+  /// Re-emit the durable DB status for [globalKey] to progress listeners.
+  Future<void> _emitDurableStatus(String globalKey) async {
+    if (_disposed) return;
+    final row = await _database.getDownloadedMedia(globalKey);
+    if (row == null) return;
+    final status = DownloadStatus.values[row.status];
+    _progressController.add(
+      DownloadProgress(
+        globalKey: globalKey,
+        status: status,
+        progress: status == DownloadStatus.completed ? 100 : row.progress,
+        downloadedBytes: row.downloadedBytes,
+        totalBytes: row.totalBytes ?? 0,
+        thumbPath: row.thumbPath,
       ),
     );
   }
 
   /// Pause a download (works for both downloading and queued items)
   Future<void> pauseDownload(String globalKey) async {
+    // A completed row must never be paused: supplementary artwork progress
+    // once made finished episodes look active, and pausing one rewrote its
+    // durable status, forcing a genuine re-download on resume.
+    if (await isDownloadCompleted(globalKey)) {
+      appLogger.w('Ignoring pause for completed download $globalKey');
+      await _emitDurableStatus(globalKey);
+      return;
+    }
     // Mark as pausing synchronously so callbacks from holding-queue promotions
     // can detect and cancel promoted tasks before any await yields.
     _pausingKeys.add(globalKey);
@@ -2926,6 +2969,11 @@ class DownloadManagerService {
 
   /// Resume a paused download
   Future<void> resumeDownload(String globalKey, MediaServerClient client) async {
+    if (await isDownloadCompleted(globalKey)) {
+      appLogger.w('Ignoring resume for completed download $globalKey');
+      await _emitDurableStatus(globalKey);
+      return;
+    }
     if (_skipDownloadsUnsupported('download resume')) return;
     _resumeQueueAfterStorageFailure('manual resume');
 
@@ -2978,6 +3026,11 @@ class DownloadManagerService {
 
   /// Retry a failed download
   Future<void> retryDownload(String globalKey, MediaServerClient client) async {
+    if (await isDownloadCompleted(globalKey)) {
+      appLogger.w('Ignoring retry for completed download $globalKey');
+      await _emitDurableStatus(globalKey);
+      return;
+    }
     if (_skipDownloadsUnsupported('download retry')) return;
     _resumeQueueAfterStorageFailure('manual retry');
 
@@ -2989,6 +3042,11 @@ class DownloadManagerService {
 
   /// Cancel a download
   Future<void> cancelDownload(String globalKey) async {
+    if (await isDownloadCompleted(globalKey)) {
+      appLogger.w('Ignoring cancel for completed download $globalKey');
+      await _emitDurableStatus(globalKey);
+      return;
+    }
     _cancellingKeys.add(globalKey);
     try {
       _cancelDownloadTimers(globalKey);
@@ -3006,6 +3064,11 @@ class DownloadManagerService {
   /// Cancels native work before removing the durable row and reconciling its
   /// persisted SAF grant.
   Future<void> cancelAndRemoveDownload(String globalKey) async {
+    if (await isDownloadCompleted(globalKey)) {
+      appLogger.w('Ignoring cancel-and-remove for completed download $globalKey');
+      await _emitDurableStatus(globalKey);
+      return;
+    }
     await cancelDownload(globalKey);
     await _deleteDownloadRowAndRelease(globalKey);
   }
