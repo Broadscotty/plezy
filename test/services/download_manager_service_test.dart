@@ -1185,6 +1185,45 @@ void main() {
       expect(httpClient.trackRequests, [1]);
       expect(await fixture.db.getPendingSupplementaryQueueItems(), isEmpty);
     });
+
+    test('supplementary repair never demotes a completed download to downloading', () async {
+      final fixture = await _createSupplementaryFixture();
+      final httpClient = _ScriptedSubtitleClient();
+      final client = _SupplementaryClient(
+        metadata: fixture.metadata,
+        resolution: () => const DownloadResolution(
+          videoUrl: 'https://example.test/video',
+          externalSubtitles: [DownloadSubtitleSpec(id: 1, url: 'https://example.test/subtitle/1', codec: 'srt')],
+        ),
+      );
+      await _seedCompletedPendingDownload(fixture, downloadSubtitles: true);
+      final manager = DownloadManagerService(
+        database: fixture.db,
+        storageService: fixture.storage,
+        clientResolver: (serverId, {clientScopeId}) => client,
+        http: MediaServerHttpClient(client: httpClient),
+        downloadsSupportedOverride: false,
+      );
+      addTearDown(manager.dispose);
+      final events = <DownloadProgress>[];
+      final subscription = manager.progressStream.listen(events.add);
+      addTearDown(subscription.cancel);
+
+      await manager.repairPendingSupplementaryDownloads();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(events, isNotEmpty);
+      expect(events.map((event) => event.status), everyElement(DownloadStatus.completed));
+      expect((await fixture.db.getDownloadedMedia(fixture.metadata.globalKey))?.status, DownloadStatus.completed.index);
+
+      // Pause/cancel taps on a completed row (the poisoned UI state) must
+      // not rewrite its durable status or delete it.
+      await manager.pauseDownload(fixture.metadata.globalKey);
+      await manager.cancelAndRemoveDownload(fixture.metadata.globalKey);
+      final row = await fixture.db.getDownloadedMedia(fixture.metadata.globalKey);
+      expect(row, isNotNull);
+      expect(row?.status, DownloadStatus.completed.index);
+    });
   });
 
   group('deletion cleanup', () {

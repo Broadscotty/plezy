@@ -514,6 +514,19 @@ class DownloadProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     appLogger.d('Progress update received: ${progress.globalKey} - ${progress.status} - ${progress.progress}%');
     final ownedByActiveProfile = _ownsDownloadKey(progress.globalKey);
     final previous = _downloads[progress.globalKey];
+    // Supplementary artwork/subtitle work must never demote a completed
+    // download back to an active status in the UI. Deferred repair runs on
+    // finished videos; its progress events once hid them from the TV tab
+    // and made them look queued for re-download on every startup.
+    if (previous?.status == DownloadStatus.completed &&
+        (progress.status == DownloadStatus.downloading || progress.status == DownloadStatus.queued) &&
+        (progress.currentFile == 'artwork' || progress.currentFile == 'subtitles')) {
+      if (progress.hasArtworkPaths) {
+        _artworkPaths[progress.globalKey] = DownloadedArtwork(thumbPath: progress.thumbPath);
+      }
+      if (ownedByActiveProfile) safeNotifyListeners();
+      return;
+    }
     final terminalUpdateOmittedBytes =
         previous != null &&
         progress.downloadedBytes == 0 &&
@@ -1525,9 +1538,24 @@ class DownloadProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     return count;
   }
 
+  /// Put a completed download's in-memory progress back to completed after
+  /// supplementary progress (or a pause/cancel tap on the poisoned UI state)
+  /// made it look active.
+  void _restoreCompletedProgress(String globalKey) {
+    final previous = _downloads[globalKey];
+    if (previous != null && previous.status != DownloadStatus.completed) {
+      _downloads[globalKey] = previous.copyWith(status: DownloadStatus.completed, progress: 100, speed: 0);
+    }
+    safeNotifyListeners();
+  }
+
   /// Pause a download (works for both downloading and queued items)
   Future<void> pauseDownload(String globalKey) async {
     if (!_ownsDownloadKey(globalKey)) return;
+    if (await _downloadManager.isDownloadCompleted(globalKey)) {
+      _restoreCompletedProgress(globalKey);
+      return;
+    }
     final progress = _downloads[globalKey];
     if (progress != null &&
         (progress.status == DownloadStatus.downloading || progress.status == DownloadStatus.queued)) {
@@ -1556,6 +1584,10 @@ class DownloadProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   /// Cancel a download
   Future<void> cancelDownload(String globalKey) async {
     if (!_ownsDownloadKey(globalKey)) return;
+    if (await _downloadManager.isDownloadCompleted(globalKey)) {
+      _restoreCompletedProgress(globalKey);
+      return;
+    }
     final progress = _downloads[globalKey];
     if (progress != null) {
       final profileId = _requireActiveProfileId();

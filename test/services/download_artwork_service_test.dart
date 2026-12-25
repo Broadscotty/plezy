@@ -131,7 +131,7 @@ void main() {
     expect(await service.existsUsable(ServerId('srv'), rawPath), isTrue);
   });
 
-  test('artwork settlement reports HTTP and invalid-image failures', () async {
+  test('artwork settlement treats permanent 404 as settled, invalid images as failures', () async {
     final settings = await SettingsService.getInstance();
     final storage = DownloadStorageService.instance;
     await storage.initialize(settings);
@@ -151,7 +151,10 @@ void main() {
       DownloadArtworkSpec(localKey: '/invalid.jpg', url: 'https://example.test/invalid.jpg'),
     ]);
 
-    expect(missingSettled, isFalse);
+    // A 404 thumbnail does not exist upstream; retrying it every startup
+    // kept the supplementary queue row (and its status-poisoning progress
+    // events) alive forever.
+    expect(missingSettled, isTrue);
     expect(invalidSettled, isFalse);
     expect(await missingService.existsUsable(ServerId('srv'), '/missing.jpg'), isFalse);
     expect(await invalidService.existsUsable(ServerId('srv'), '/invalid.jpg'), isFalse);

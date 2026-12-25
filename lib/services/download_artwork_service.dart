@@ -1,6 +1,7 @@
 import 'dart:io';
 import '../media/ids.dart';
 
+import '../exceptions/media_server_exceptions.dart';
 import '../media/download_resolution.dart';
 import '../media/media_item.dart';
 import '../media/media_server_client.dart';
@@ -115,6 +116,15 @@ class DownloadArtworkService {
       appLogger.i('Downloaded artwork: ${spec.localKey} -> $filePath');
       return true;
     } catch (e, stack) {
+      // A 404/410 means the artwork does not exist upstream (e.g. an episode
+      // thumbnail that was never published). Retrying it on every startup
+      // keeps the supplementary queue row alive forever, so treat permanent
+      // absence as settled. Missing-artwork repair can still pick the image
+      // up later if it ever appears.
+      if (e is MediaServerHttpException && (e.statusCode == 404 || e.statusCode == 410)) {
+        appLogger.i('Artwork permanently missing (HTTP ${e.statusCode}), settling: ${spec.localKey}');
+        return true;
+      }
       appLogger.w('Failed to download artwork: ${spec.localKey}', error: e, stackTrace: stack);
       return false;
     }
